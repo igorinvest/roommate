@@ -6,7 +6,9 @@ This page says what Roommate VPN protects, how, and what it does not protect.
 
 ## Report a problem
 
-There is no private security contact yet. When you report a problem in public, leave out import links, configuration files, addresses of real servers, and steps that would let others attack a running server.
+Report security problems in private: on GitHub, open the repository's **Security** tab and choose [**Report a vulnerability**](https://github.com/igorinvest/roommate/security/advisories/new). You need a GitHub account. Please do not open a public issue for them.
+
+Say what happens, how to repeat it, and which commit you built from. Leave out import links, private keys and addresses of real servers, here and in public issues.
 
 ## Who can see what
 
