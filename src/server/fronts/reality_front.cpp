@@ -16,11 +16,14 @@
 #include <openssl/ssl.h>
 #include <uv.h>
 
-#include "server/fronts/h2_link.hpp"
+#include "core/base/lifetime.hpp"
+#include "core/io/tcp.hpp"
 #include "core/reality/hello.hpp"
 #include "core/reality/reality.hpp"
-#include "core/io/tcp.hpp"
+#include "server/fronts/h2_link.hpp"
 #include "server/fronts/reality_probe.hpp"
+#include "server/server_core.hpp"
+#include "server/sessions/logins.hpp"
 
 namespace roommate::server {
 
@@ -70,7 +73,7 @@ core::Address address_of(const sockaddr_storage& ss) {
 class RConn;
 
 struct RealityFront::Impl {
-  Shard& shard;
+  ServerCore& server;
   RealitySettings cfg;
   std::unique_ptr<core::TcpListener> listener;
   bssl::UniquePtr<SSL_CTX> ctx;
@@ -80,7 +83,7 @@ struct RealityFront::Impl {
   std::vector<std::uint16_t> groups{SSL_GROUP_X25519_MLKEM768, SSL_GROUP_X25519};
   std::unique_ptr<core::Timer> probe_timer;
   bool probing = false;
-  std::shared_ptr<bool> alive = std::make_shared<bool>(true);
+  core::Lifetime lifetime;
   reality::ReplayCache replay;
   std::array<char, 65536> rbuf{};
   std::array<std::uint8_t, 65536> plain{};
@@ -90,7 +93,7 @@ struct RealityFront::Impl {
   std::vector<std::unique_ptr<RConn>> retired;
   core::Timer reaper;
 
-  Impl(Shard& s, RealitySettings c);
+  Impl(ServerCore& s, RealitySettings c);
   ~Impl();
 
   void on_accept();
@@ -104,8 +107,7 @@ class RConn final : public H2Link {
 public:
   enum class Mode : std::uint8_t { sniff, connecting, relay, tls, closing };
 
-  explicit RConn(RealityFront::Impl& f)
-      : H2Link(f.shard, f.cfg.control_type), f_(f), timer_(f.shard.loop()) {}
+  explicit RConn(RealityFront::Impl& f) : H2Link(f.server, f.cfg.control_type), f_(f), timer_(f.server.loop()) {}
 
   ~RConn() override {
     if (ssl_ != nullptr) {
@@ -116,7 +118,7 @@ public:
   bool can_use_quic() const override { return false; }
 
   bool start(core::TcpListener& listener) {
-    auto accepted = core::TcpStream::accept(f_.shard.loop(), listener);
+    auto accepted = core::TcpStream::accept(f_.server.loop(), listener);
     if (!accepted) {
       return false;
     }
@@ -145,7 +147,7 @@ public:
     mode_ = Mode::closing;
     close_streams();
     if (was_tls) {
-      f_.shard.logins().on_close(*this);
+      f_.server.logins().on_close(*this);
     }
     client_.reset();
     upstream_.reset();
@@ -328,8 +330,8 @@ private:
     SSL_set_bio(ssl_, BIO_new(BIO_s_mem()), BIO_new(BIO_s_mem()));
     SSL_set_accept_state(ssl_);
     mode_ = Mode::tls;
-    f_.shard.counters().reality_accepted.fetch_add(1, std::memory_order_relaxed);
-    f_.shard.log(Level::debug, Event::reality_accepted, {});
+    f_.server.counters().reality_accepted.add();
+    f_.server.log(Level::debug, Event::reality_accepted, {});
     timer_.start(std::chrono::milliseconds(f_.cfg.handshake_timeout_ms), [this] { on_timer(); });
     BIO_write(SSL_get_rbio(ssl_), pending_.data(), static_cast<int>(pending_.size()));
     pending_.clear();
@@ -406,8 +408,8 @@ private:
   }
 
   void relay(Why why) {
-    f_.shard.counters().reality_relayed.fetch_add(1, std::memory_order_relaxed);
-    f_.shard.log(Level::debug, Event::reality_relayed, {{Field::reason, static_cast<std::int64_t>(why)}});
+    f_.server.counters().reality_relayed.add();
+    f_.server.log(Level::debug, Event::reality_relayed, {{Field::reason, why}});
     timer_.stop();
     mode_ = Mode::connecting;
     const auto now = std::chrono::steady_clock::now();
@@ -418,21 +420,21 @@ private:
     struct Resolve {
       uv_getaddrinfo_t req{};
       RConn* conn = nullptr;
-      std::weak_ptr<bool> alive;
+      core::Lifetime::Watch alive;
     };
     auto* r = new Resolve;
     r->req.data = r;
     r->conn = this;
-    r->alive = alive_;
+    r->alive = lifetime_.watch();
     addrinfo hints{};
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
     const auto port = std::to_string(f_.cfg.target_port);
     if (uv_getaddrinfo(
-            f_.shard.loop().native(), &r->req,
+            f_.server.loop().native(), &r->req,
             [](uv_getaddrinfo_t* req, int status, addrinfo* res) {
               std::unique_ptr<Resolve> r(static_cast<Resolve*>(req->data));
-              if (!r->alive.expired()) {
+              if (r->alive) {
                 r->conn->on_resolved(status, res);
               }
               uv_freeaddrinfo(res);
@@ -459,7 +461,8 @@ private:
   }
 
   void connect_upstream(const sockaddr_storage& to) {
-    auto stream = core::TcpStream::connect(f_.shard.loop(), address_of(to), [this](int status) { on_connected(status); });
+    auto stream =
+        core::TcpStream::connect(f_.server.loop(), address_of(to), [this](int status) { on_connected(status); });
     if (!stream) {
       upstream_failed(UpstreamFailure::connect_start);
       return;
@@ -492,7 +495,7 @@ private:
   }
 
   void upstream_failed(UpstreamFailure why) {
-    f_.shard.log(Level::warn, Event::reality_upstream_failed, {{Field::code, static_cast<std::int64_t>(why)}});
+    f_.server.log(Level::warn, Event::reality_upstream_failed, {{Field::code, why}});
     close_all();
   }
 
@@ -501,7 +504,7 @@ private:
   std::unique_ptr<core::TcpStream> client_;
   std::unique_ptr<core::TcpStream> upstream_;
   core::Timer timer_;
-  std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
+  core::Lifetime lifetime_;
   std::vector<std::uint8_t> pending_;
   bool client_eof_ = false;
   bool upstream_eof_ = false;
@@ -511,8 +514,8 @@ private:
   SSL* ssl_ = nullptr;
 };
 
-RealityFront::Impl::Impl(Shard& s, RealitySettings c)
-    : shard(s), cfg(std::move(c)), replay(std::chrono::seconds(2 * cfg.max_time_diff_s + 10)), reaper(s.loop()) {}
+RealityFront::Impl::Impl(ServerCore& s, RealitySettings c)
+    : server(s), cfg(std::move(c)), replay(std::chrono::seconds(2 * cfg.max_time_diff_s + 10)), reaper(s.loop()) {}
 
 RealityFront::Impl::~Impl() = default;
 
@@ -537,7 +540,7 @@ void RealityFront::Impl::retire(RConn* c) {
 }
 
 void RealityFront::Impl::close() {
-  *alive = false;
+  lifetime.end();
   probe_timer.reset();
   listener.reset();
   std::vector<RConn*> open;
@@ -554,18 +557,23 @@ namespace {
 
 reality::CertKind cert_kind(CertificateKey k) {
   switch (k) {
-    case CertificateKey::ec_p384: return reality::CertKind::ec_p384;
-    case CertificateKey::rsa2048: return reality::CertKind::rsa2048;
-    case CertificateKey::rsa3072: return reality::CertKind::rsa3072;
-    case CertificateKey::rsa4096: return reality::CertKind::rsa4096;
-    default: return reality::CertKind::ec_p256;
+    case CertificateKey::ec_p384:
+      return reality::CertKind::ec_p384;
+    case CertificateKey::rsa2048:
+      return reality::CertKind::rsa2048;
+    case CertificateKey::rsa3072:
+      return reality::CertKind::rsa3072;
+    case CertificateKey::rsa4096:
+      return reality::CertKind::rsa4096;
+    default:
+      return reality::CertKind::ec_p256;
   }
 }
 
 struct ProbeJob {
   uv_work_t req{};
   RealityFront::Impl* impl = nullptr;
-  std::shared_ptr<bool> alive;
+  core::Lifetime::Watch alive;
   std::string host;
   std::uint16_t port = 443;
   std::string sni;
@@ -584,13 +592,13 @@ void RealityFront::Impl::probe() {
   auto* job = new ProbeJob;
   job->req.data = job;
   job->impl = this;
-  job->alive = alive;
+  job->alive = lifetime.watch();
   job->host = cfg.target_host;
   job->port = cfg.target_port;
   job->sni = cfg.server_names.empty() ? cfg.target_host : cfg.server_names.front();
   job->current = cert->kind();
   const int rc = uv_queue_work(
-      shard.loop().native(), &job->req,
+      server.loop().native(), &job->req,
       [](uv_work_t* r) {
         auto* j = static_cast<ProbeJob*>(r->data);
         j->result = probe_target(j->host, j->port, j->sni, std::chrono::seconds(5));
@@ -606,12 +614,12 @@ void RealityFront::Impl::probe() {
       },
       [](uv_work_t* r, int) {
         std::unique_ptr<ProbeJob> j(static_cast<ProbeJob*>(r->data));
-        if (!*j->alive) {
+        if (!j->alive) {
           return;
         }
         j->impl->probing = false;
         if (!j->result) {
-          j->impl->shard.log(Level::warn, Event::reality_upstream_failed, {{Field::code, static_cast<std::int64_t>(UpstreamFailure::probe)}});
+          j->impl->server.log(Level::warn, Event::reality_upstream_failed, {{Field::code, UpstreamFailure::probe}});
           return;
         }
         j->impl->mirror(*j->result, std::move(j->key));
@@ -639,13 +647,12 @@ void RealityFront::Impl::mirror(const TargetProfile& t, std::shared_ptr<const re
   } else {
     groups = {SSL_GROUP_X25519_MLKEM768, SSL_GROUP_X25519};
   }
-  shard.log(Level::info, Event::reality_mirrored,
-            {{Field::code, std::int64_t{t.group}}, {Field::bytes, static_cast<std::int64_t>(cert_target)},
-             {Field::count, static_cast<std::int64_t>(t.chain_count)}});
+  server.log(Level::info, Event::reality_mirrored,
+             {{Field::code, t.group}, {Field::bytes, cert_target}, {Field::count, t.chain_count}});
 }
 
-RealityFront::RealityFront(Shard& shard, RealitySettings settings)
-    : impl_(std::make_unique<Impl>(shard, std::move(settings))) {}
+RealityFront::RealityFront(ServerCore& server, RealitySettings settings)
+    : impl_(std::make_unique<Impl>(server, std::move(settings))) {}
 
 RealityFront::~RealityFront() { impl_->close(); }
 
@@ -678,12 +685,7 @@ core::Status RealityFront::listen() {
         return SSL_TLSEXT_ERR_OK;
       },
       &f);
-  sockaddr_in sa{};
-  sa.sin_family = AF_INET;
-  sa.sin_port = htons(f.cfg.listen.port);
-  sa.sin_addr.s_addr = htonl(f.cfg.listen.addr.value);
-  auto bound = core::TcpListener::bind(f.shard.loop(), core::Address::from(reinterpret_cast<const sockaddr*>(&sa),
-                                                                          sizeof sa));
+  auto bound = core::TcpListener::bind(f.server.loop(), core::Address::from(f.cfg.listen));
   if (!bound) {
     return core::fail(core::Errc::socket);
   }
@@ -691,10 +693,9 @@ core::Status RealityFront::listen() {
 #ifdef TCP_CONGESTION
   if (!f.cfg.congestion.empty()) {
     const int fd = f.listener->fd();
-    if (fd < 0 ||
-        ::setsockopt(fd, IPPROTO_TCP, TCP_CONGESTION, f.cfg.congestion.data(),
-                     static_cast<socklen_t>(f.cfg.congestion.size())) != 0) {
-      f.shard.log(Level::warn, Event::congestion_unavailable, {});
+    if (fd < 0 || ::setsockopt(fd, IPPROTO_TCP, TCP_CONGESTION, f.cfg.congestion.data(),
+                               static_cast<socklen_t>(f.cfg.congestion.size())) != 0) {
+      f.server.log(Level::warn, Event::congestion_unavailable, {});
     }
   }
 #endif
@@ -712,12 +713,11 @@ core::Status RealityFront::listen() {
     f.listener.reset();
     return core::fail(core::Errc::socket);
   }
-  f.probe_timer = std::make_unique<core::Timer>(f.shard.loop());
+  f.probe_timer = std::make_unique<core::Timer>(f.server.loop());
   f.probe_timer->start(std::chrono::milliseconds(0), std::chrono::minutes(10), [&f] { f.probe(); });
   return {};
 }
 
 void RealityFront::close() { impl_->close(); }
-
 
 }

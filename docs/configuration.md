@@ -42,6 +42,7 @@ A section that is off may hold unfinished values; they are checked only when it 
 | `interface` | Name of the tunnel network interface. | `roommated0` |
 | `dns` | DNS servers that clients use through the tunnel. | none |
 | `mtu` | Packet size inside the tunnel. | `1280` |
+| `max_devices` | How many devices one user may have connected at once, so that one user cannot take every address in `pool`. One more is refused; the others stay connected. | `10` |
 | `blocked_ports` | Destination TCP and UDP ports clients may not connect to through the VPN. 25 is mail delivery, which spam uses; mail apps use other ports. `[]` for none. | `[25]` |
 | `only_allowed_ports` | Close every port that is not in `allowed_ports`. Name lookups at the `dns` servers and ping always work; other traffic without ports is dropped. | `false` |
 | `allowed_ports` | The ports and ranges for `only_allowed_ports`. `blocked_ports` wins over it. | `["80", "443", "465", "587", "993", "995", "3478-3481", "5223", "5228-5230", "19302-19309"]`: websites, mail apps, calls and notifications |
@@ -71,7 +72,7 @@ A section that is off may hold unfinished values; they are checked only when it 
 | `path` | The tunnel path. Everything else gets "404 Not Found". | `/tunnel` |
 | `domain` | The server's domain. It goes into client configurations and is used by the self-test. Without a web server in front it may be empty; links then use the server's address. | none |
 | `cert`, `key` | With `files`: certificate (full chain) and key files, PEM, that the `roommated` account can read. Empty: the certificate sent with `config import-certificate`. With `web-server`: the same for QUIC, if Roommate cannot find the website's certificate itself. After replacing one that is not publicly trusted, restart the server and send new links, unless the new one has the same key. | none |
-| `congestion` | As in `[reality]`. | `bbr` |
+| `congestion` | As in `[reality]`. Behind a web server, that server owns the connection to the client and the system setting applies: put `net.ipv4.tcp_congestion_control = bbr` in a file in `/etc/sysctl.d`. | `bbr` |
 
 ## `[quic]`: QUIC on UDP
 

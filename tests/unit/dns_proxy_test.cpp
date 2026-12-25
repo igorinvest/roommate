@@ -14,13 +14,7 @@ namespace {
 Ipv4 A(const char* s) { return *Ipv4::parse(s); }
 Ipv4Prefix P(const char* s) { return *Ipv4Prefix::parse(s); }
 
-Address local(std::uint16_t port) {
-  sockaddr_in sa{};
-  sa.sin_family = AF_INET;
-  sa.sin_port = htons(port);
-  sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  return Address::from(reinterpret_cast<const sockaddr*>(&sa), sizeof(sa));
-}
+Address local(std::uint16_t port) { return Address::from(Endpoint{Ipv4{0x7f000001}, port}); }
 
 std::uint16_t port_of(const Address& a) { return ntohs(reinterpret_cast<const sockaddr_in*>(a.get())->sin_port); }
 
@@ -46,14 +40,15 @@ struct Fixture {
     settings.fake_range = P("198.18.0.0/15");
     settings.timeout_ms = timeout_ms;
     if (with_upstream) {
-      upstream = std::move(*UdpSocket::bind(*loop, local(0), [this](std::span<const std::uint8_t> data, const Address& from) {
-        auto q = dns::parse_query(data);
-        if (!answer || !q) {
-          return;
-        }
-        const dns::Record records[] = {{A("10.1.2.3"), 600}, {A("203.0.113.5"), 60}, {A("192.0.2.7"), 60}};
-        upstream->send(dns::build_answer(*q, dns::Rcode::noerror, records), from);
-      }));
+      upstream =
+          std::move(*UdpSocket::bind(*loop, local(0), [this](std::span<const std::uint8_t> data, const Address& from) {
+            auto q = dns::parse_query(data);
+            if (!answer || !q) {
+              return;
+            }
+            const dns::Record records[] = {{A("10.1.2.3"), 600}, {A("203.0.113.5"), 60}, {A("192.0.2.7"), 60}};
+            upstream->send(dns::build_answer(*q, dns::Rcode::noerror, records), from);
+          }));
       settings.upstream = A("127.0.0.1");
       settings.upstream_port = port_of(upstream->local());
     }
@@ -102,8 +97,8 @@ TEST(DnsProxy, NamesOutsideTheSelectionAreRefused) {
   const auto empty = f.reply(1);
   EXPECT_EQ(empty.rcode, dns::Rcode::noerror);
   EXPECT_TRUE(empty.records.empty());
-  EXPECT_EQ(f.proxy->counters().queries.load(), 2u);
-  EXPECT_EQ(f.proxy->counters().refused.load(), 1u);
+  EXPECT_EQ(f.proxy->counters().queries.get(), 2u);
+  EXPECT_EQ(f.proxy->counters().refused.get(), 1u);
 }
 
 TEST(DnsProxy, AnswersOutsideTheListGetFakeAddresses) {
@@ -124,7 +119,7 @@ TEST(DnsProxy, AnswersOutsideTheListGetFakeAddresses) {
   EXPECT_EQ(f.proxy->fake_for("alice", A("203.0.113.5")), a.records[1].addr);
   EXPECT_FALSE(f.proxy->real_for("bob", a.records[1].addr));
   EXPECT_TRUE(f.proxy->has_fakes());
-  EXPECT_EQ(f.proxy->counters().fake_ips.load(), 2u);
+  EXPECT_EQ(f.proxy->counters().fake_ips.get(), 2u);
 }
 
 TEST(DnsProxy, NoUpstreamOrNoAnswerIsAServerFailure) {
@@ -136,7 +131,7 @@ TEST(DnsProxy, NoUpstreamOrNoAnswerIsAServerFailure) {
   silent.ask("video.example");
   silent.wait();
   EXPECT_EQ(silent.reply().rcode, dns::Rcode::servfail);
-  EXPECT_EQ(silent.proxy->counters().failed.load(), 1u);
+  EXPECT_EQ(silent.proxy->counters().failed.get(), 1u);
 }
 
 TEST(DnsProxy, RepliesForAGoneSessionAreDropped) {

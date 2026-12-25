@@ -16,7 +16,7 @@ start_client
 check tunnel.up wait_for 100 tunnel_up
 kill $DUMP 2>/dev/null || true
 wait $DUMP 2>/dev/null || true
-check fingerprint.wire_ja4_matches_chrome python3 "$HERE/helpers.py" same-ja4 "$STATE_DIR/hello.pcap" 443 "$HERE/../data/chrome-159-websocket-hello.bin"
+check fingerprint.wire_ja4_matches_chrome "$NET_HELPER" same-ja4 "$STATE_DIR/hello.pcap" 443 "$HERE/../data/chrome-159-websocket-hello.bin"
 check ipv6.cannot_go_around_the_tunnel wait_for 50 ipv6_blocked
 check ipv6.local_network_still_reached bash -c "ip netns exec $NS_C ip -6 route get 2001:db8:1::7 | grep -q 'dev eth0'"
 if [[ $TRANSPORT == quic ]]; then
@@ -44,13 +44,13 @@ check tunnel.exit_ip_is_server exit_ip_is_server
 check tunnel.upload_8m upload_to 9000 upload
 
 check tunnel.dns_from_server_resolver ns "$NS_C" bash -c "grep -q 'nameserver $RESOLVER_IP' /etc/resolv.conf"
-check tunnel.dns_resolves ns "$NS_C" bash -c "[[ \$(python3 $HERE/helpers.py resolve site.test) == $INTERNET_IP ]]"
+check tunnel.dns_resolves ns "$NS_C" bash -c "[[ \$($NET_HELPER resolve site.test) == $INTERNET_IP ]]"
 # A blocked port is closed for packets too; the server itself still reaches it.
-start_bg http-blocked "$NS_N" python3 -m http.server --bind $INTERNET_IP --directory "$WWW" 82
+start_bg http-blocked "$NS_N" "$NET_HELPER" http-files $INTERNET_IP 82 "$WWW"
 check blocked.port_is_up wait_for 50 ns "$NS_S" curl -fsS --max-time 3 -o /dev/null http://$INTERNET_IP:82/1m.bin
 check blocked.closed_for_packets expect_fail ns "$NS_C" curl -fsS --max-time 4 -o /dev/null http://$INTERNET_IP:82/1m.bin
 check tunnel.icmp ns "$NS_C" ping -c3 -i0.2 -W2 $INTERNET_IP
-check tunnel.udp_echo ns "$NS_C" python3 "$HERE/helpers.py" udp-probe $INTERNET_IP 7 200 512
+check tunnel.udp_echo ns "$NS_C" "$NET_HELPER" udp-probe $INTERNET_IP 7 200 512
 check tunnel.mtu_1280_df ns "$NS_C" ping -c1 -W2 -M do -s 1252 $INTERNET_IP
 check tunnel.mtu_over_1280_refused expect_fail ns "$NS_C" ping -c1 -W2 -M do -s 1300 $INTERNET_IP
 # net-setup: clients never reach the server host itself through the tunnel.
@@ -100,6 +100,17 @@ check tunnel.throughput_2pct_loss throughput_under_loss
 PROBE=$BUILD/tests/e2e/quic_probe
 check quic.initial_without_token_ignored ns "$NS_C" "$PROBE" $SERVER_IP 443 none
 check quic.initial_with_forged_token_ignored ns "$NS_C" "$PROBE" $SERVER_IP 443 forged
+# One user's QUIC token opens neither another user's session nor their own with another user's secret.
+swapped_tokens_refused() {
+  local cfg=$STATE_DIR/swap.toml rc=0 before
+  before=$(grep -c "event=quic_rejected reason=2" "$STATE_DIR/roommated.log")
+  "$ROOMMATED" -c "$STATE_DIR/roommated.toml" user add swap --server $SERVER_IP >"$cfg" || return 1
+  ns "$NS_C" timeout 25 "$BUILD/tests/e2e/quic_swap_probe" $SERVER_IP "$SNI" "$PKI/ca.crt" "$TOKEN" "$SECRET" \
+    "$(sed -n 's/^token = "\(.*\)"$/\1/p' "$cfg")" "$(sed -n 's/^secret = "\(.*\)"$/\1/p' "$cfg")" || rc=1
+  "$ROOMMATED" -c "$STATE_DIR/roommated.toml" user remove swap || rc=1
+  [[ $rc -eq 0 && $(grep -c "event=quic_rejected reason=2" "$STATE_DIR/roommated.log") -eq $((before + 2)) ]]
+}
+[[ $TRANSPORT == quic ]] && check quic.token_of_another_user_refused swapped_tokens_refused
 
 tunnel_ip() { ns "$NS_C" ip -4 -o addr show roommate0 | awk '{print $4}'; }
 
@@ -198,6 +209,34 @@ gateway_change_keeps_ip() {
 }
 check netwatch.gateway_change_keeps_ip gateway_change_keeps_ip
 
+# The device sleeps and its connection dies without a word. SIGCONT is the waking up: the client must find
+# out within seconds, and the new connection must then stay (its keep-alive comes after 45 s at the latest).
+wakes_after_sleep() {
+  local before rc=0
+  ns "$NS_I" nft add table inet e2esleep
+  ns "$NS_I" nft add chain inet e2esleep blk '{ type filter hook forward priority 0; }'
+  ns "$NS_I" nft add rule inet e2esleep blk tcp dport 443 drop
+  ns "$NS_I" nft add rule inet e2esleep blk tcp sport 443 drop
+  before=$(count_in_log ' disconnected ')
+  kill -CONT "$(cat "$STATE_DIR/roommate.pid")"
+  wait_for 50 bash -c "[[ \$(grep -c ' disconnected ' $STATE_DIR/roommate.log) -gt $before ]]" || rc=1
+  ns "$NS_I" nft delete table inet e2esleep
+  wait_for 200 fetch_and_hash "$NS_C" http://$INTERNET_IP 1m.bin || rc=1
+  return $rc
+}
+if [[ $TRANSPORT == switch ]]; then
+  check sleep.dead_connection_noticed_on_waking wakes_after_sleep
+  before=$(count_in_log ' disconnected ')
+  sleep 47
+  check sleep.new_connection_stays bash -c "[[ \$(grep -c ' disconnected ' $STATE_DIR/roommate.log) -eq $before ]]"
+  working_connection_kept() {
+    kill -CONT "$(cat "$STATE_DIR/roommate.pid")"
+    sleep 7
+    [[ $(count_in_log ' disconnected ') -eq $before ]]
+  }
+  check sleep.working_connection_kept_on_waking working_connection_kept
+fi
+
 stop_client() {
   kill -TERM "$(cat "$STATE_DIR/roommate.pid")"
   wait_for 50 bash -c "! kill -0 $(cat "$STATE_DIR/roommate.pid") 2>/dev/null"
@@ -236,16 +275,18 @@ if [[ $TRANSPORT == ws ]]; then
   EXTRA_CLIENT_TOML="${EXTRA_CLIENT_TOML:-}
 data_path = \"stream\""
   start_client
-  start_bg upload-sink-2 "$NS_N" python3 "$HERE/helpers.py" upload-sink $INTERNET_IP 9001 "$STATE_DIR/upload2.sha"
+  start_bg upload-sink-2 "$NS_N" "$NET_HELPER" upload-sink $INTERNET_IP 9001 "$STATE_DIR/upload2.sha"
   check wsdp.tunnel_up wait_for 100 tunnel_up
   check wsdp.http_1m_over_a_stream via_streams
   check wsdp.http_32m fetch_and_hash "$NS_C" http://$INTERNET_IP 32m.bin
   check wsdp.upload_8m upload_to 9001 upload2
   check wsdp.8_parallel_gets parallel_gets
+  check wsdp.same_port_again same_port_again
+  check wsdp.paused_downloads_leave_room paused_downloads_leave_room
   check wsdp.closed_port_refused refused_fast $INTERNET_IP 81
   check wsdp.blocked_port_refused refused_fast $INTERNET_IP 82
   check wsdp.private_address_refused refused_fast 10.1.2.3 80
-  check wsdp.udp_still_packets ns "$NS_C" python3 "$HERE/helpers.py" udp-probe $INTERNET_IP 7 200 512
+  check wsdp.udp_still_packets ns "$NS_C" "$NET_HELPER" udp-probe $INTERNET_IP 7 200 512
   check wsdp.icmp_still_packets ns "$NS_C" ping -c3 -i0.2 -W2 $INTERNET_IP
   check wsdp.packet_path_stays_small bash -c "grep -oE 'received [0-9.]+ MiB' '$STATE_DIR/roommate.log' | tail -1 | awk '{exit !(\$2 < 1)}'"
   # Only the ports in the list, for streams (TCP here) and packets (UDP here). The client comes back by itself.
@@ -257,13 +298,13 @@ data_path = \"stream\""
     ns "$NS_S" sh "$HERE/../../packaging/lib/net-setup" roommated0 10.66.0.0/24
     wait_for 150 ns "$NS_C" curl -fsS --max-time 2 -o /dev/null http://$INTERNET_IP/1m.bin
   }
-  start_bg http-other-port "$NS_N" python3 -m http.server --bind $INTERNET_IP --directory "$WWW" 83
+  start_bg http-other-port "$NS_N" "$NET_HELPER" http-files $INTERNET_IP 83 "$WWW"
   check ports.other_port_open_without_the_list wait_for 50 ns "$NS_C" curl -fsS --max-time 3 -o /dev/null http://$INTERNET_IP:83/1m.bin
   check ports.only_allowed_on only_allowed_ports true
   check ports.web_works fetch_and_hash "$NS_C" http://$INTERNET_IP 1m.bin
   check ports.other_port_refused refused_fast $INTERNET_IP 83
-  check ports.other_udp_port_closed expect_fail ns "$NS_C" python3 "$HERE/helpers.py" udp-probe $INTERNET_IP 7 20 512
-  check ports.dns_works ns "$NS_C" bash -c "[[ \$(python3 $HERE/helpers.py resolve site.test) == $INTERNET_IP ]]"
+  check ports.other_udp_port_closed expect_fail ns "$NS_C" "$NET_HELPER" udp-probe $INTERNET_IP 7 20 512
+  check ports.dns_works ns "$NS_C" bash -c "[[ \$($NET_HELPER resolve site.test) == $INTERNET_IP ]]"
   check ports.ping_works ns "$NS_C" ping -c3 -i0.2 -W2 $INTERNET_IP
   check ports.only_allowed_off only_allowed_ports false
   check ports.other_port_open_again ns "$NS_C" curl -fsS --max-time 5 -o /dev/null http://$INTERNET_IP:83/1m.bin
@@ -280,16 +321,18 @@ if [[ $TRANSPORT == quic ]]; then
   EXTRA_CLIENT_TOML="${EXTRA_CLIENT_TOML:-}
 data_path = \"stream\""
   start_client
-  start_bg upload-sink-2 "$NS_N" python3 "$HERE/helpers.py" upload-sink $INTERNET_IP 9001 "$STATE_DIR/upload2.sha"
+  start_bg upload-sink-2 "$NS_N" "$NET_HELPER" upload-sink $INTERNET_IP 9001 "$STATE_DIR/upload2.sha"
   check qsdp.tunnel_up wait_for 100 tunnel_up
   check qsdp.on_quic wait_for 300 grep -q 'transport transport=2' "$STATE_DIR/roommate.log"
   check qsdp.http_1m_over_a_stream via_streams
   check qsdp.http_32m fetch_and_hash "$NS_C" http://$INTERNET_IP 32m.bin
   check qsdp.upload_8m upload_to 9001 upload2
   check qsdp.8_parallel_gets parallel_gets
+  check qsdp.same_port_again same_port_again
+  check qsdp.paused_downloads_leave_room paused_downloads_leave_room
   check qsdp.closed_port_refused refused_fast $INTERNET_IP 81
   check qsdp.private_address_refused refused_fast 10.1.2.3 80
-  check qsdp.udp_still_packets ns "$NS_C" python3 "$HERE/helpers.py" udp-probe $INTERNET_IP 7 200 512
+  check qsdp.udp_still_packets ns "$NS_C" "$NET_HELPER" udp-probe $INTERNET_IP 7 200 512
   check qsdp.icmp_still_packets ns "$NS_C" ping -c3 -i0.2 -W2 $INTERNET_IP
   # Measurement: browser QUIC (HTTP/3) inside our QUIC datagrams vs TCP on QUIC streams.
   start_h3_site
@@ -325,6 +368,24 @@ data_path = \"stream\""
   }
   check qsdp.ws_flow_survives_switch_to_quic ws_flow_survives_switch
   check qsdp.back_on_quic_flows_use_streams via_streams
+  # 100 ms there and back, as to another continent: one download must fill the line, not a queue of ours or a
+  # buffer on the way. The client connects over that line, so BBR never sees a shorter one.
+  fast_over_a_long_way() {
+    local pid rc=0 out
+    pid=$(cat "$STATE_DIR/roommate.pid")
+    kill "$pid"
+    wait_for 100 bash -c "! kill -0 $pid" || return 1
+    ns "$NS_C" tc qdisc add dev eth0 root netem delay 50ms limit 20000
+    ns "$NS_I" tc qdisc add dev c0 root netem delay 50ms limit 20000
+    start_client
+    wait_for 150 tunnel_up && wait_for 300 grep -q "transport transport=2" "$STATE_DIR/roommate.log" || rc=1
+    out=$(ns "$NS_C" curl -s -o /dev/null --max-time 60 -w "%{speed_download}" http://$INTERNET_IP/32m.bin) || rc=1
+    ns "$NS_C" tc qdisc del dev eth0 root
+    ns "$NS_I" tc qdisc del dev c0 root
+    echo "bytes_per_s=$out"
+    [[ $rc -eq 0 && ${out%.*} -gt 5000000 ]]
+  }
+  check qsdp.fast_over_a_long_way fast_over_a_long_way
 fi
 
 # Direct WSS: roommated does TLS itself on 443 (DIRECT_TLS=1).

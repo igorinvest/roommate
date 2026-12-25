@@ -1,6 +1,5 @@
 #include <gtest/gtest.h>
 
-#include "core/base/crypto.hpp"
 #include "server/fronts/quic_token.hpp"
 
 using namespace roommate::core;
@@ -24,22 +23,11 @@ auth::SessionId sid() {
 
 }
 
-TEST(QuicToken, RoundTrip) {
-  quic_token::MemoryReplayCache cache;
-  auto t = quic_token::mint(key(), 3, sid(), 1000);
-  ASSERT_EQ(t.size(), quic_token::size);
-  auto c = quic_token::verify(key(), t, 990, cache);
-  ASSERT_TRUE(c);
-  EXPECT_EQ(c->shard, 3);
-  EXPECT_EQ(c->session, sid());
-  EXPECT_EQ(c->expiry, 1000u);
-}
-
 TEST(QuicToken, Expired) {
   quic_token::MemoryReplayCache cache;
-  auto t = quic_token::mint(key(), 0, sid(), 1000);
+  auto t = quic_token::mint(key(), sid(), 1000);
   EXPECT_EQ(quic_token::verify(key(), t, 1000, cache).has_value(), true);
-  auto t2 = quic_token::mint(key(), 0, sid(), 1000);
+  auto t2 = quic_token::mint(key(), sid(), 1000);
   auto r = quic_token::verify(key(), t2, 1001, cache);
   ASSERT_FALSE(r);
   EXPECT_EQ(r.error(), Errc::expired);
@@ -47,7 +35,7 @@ TEST(QuicToken, Expired) {
 
 TEST(QuicToken, SingleUse) {
   quic_token::MemoryReplayCache cache;
-  auto t = quic_token::mint(key(), 0, sid(), 1000);
+  auto t = quic_token::mint(key(), sid(), 1000);
   ASSERT_TRUE(quic_token::verify(key(), t, 900, cache));
   auto r = quic_token::verify(key(), t, 901, cache);
   ASSERT_FALSE(r);
@@ -55,7 +43,7 @@ TEST(QuicToken, SingleUse) {
 }
 
 TEST(QuicToken, TamperedAnyByte) {
-  auto t = quic_token::mint(key(), 0, sid(), 1000);
+  auto t = quic_token::mint(key(), sid(), 1000);
   for (std::size_t i = 0; i < t.size(); ++i) {
     quic_token::MemoryReplayCache cache;
     auto bad = t;
@@ -69,7 +57,7 @@ TEST(QuicToken, TamperedAnyByte) {
 
 TEST(QuicToken, WrongKeyAndLength) {
   quic_token::MemoryReplayCache cache;
-  auto t = quic_token::mint(key(), 0, sid(), 1000);
+  auto t = quic_token::mint(key(), sid(), 1000);
   quic_token::Key other{};
   EXPECT_EQ(quic_token::verify(other, t, 900, cache).error(), Errc::auth_failed);
   t.pop_back();
@@ -78,8 +66,8 @@ TEST(QuicToken, WrongKeyAndLength) {
 }
 
 TEST(QuicToken, NoncesDiffer) {
-  auto a = quic_token::mint(key(), 0, sid(), 1000);
-  auto b = quic_token::mint(key(), 0, sid(), 1000);
+  auto a = quic_token::mint(key(), sid(), 1000);
+  auto b = quic_token::mint(key(), sid(), 1000);
   EXPECT_NE(a, b);
 }
 

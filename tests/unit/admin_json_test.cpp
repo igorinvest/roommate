@@ -43,8 +43,8 @@ const std::string reality_server =
 // Writes server.toml with its users file and catalog in the same folder and no control socket.
 std::filesystem::path make_server(const TempDir& t, const std::string& extra = {}) {
   const auto file = t.dir / "server.toml";
-  const std::string text = reality_server + "[server]\nusers = \"" + (t.dir / "users.toml").string() +
-                           "\"\ncontrol = \"\"\n" + extra;
+  const std::string text =
+      reality_server + "[server]\nusers = \"" + (t.dir / "users.toml").string() + "\"\ncontrol = \"\"\n" + extra;
   EXPECT_TRUE(roommate::app::write_file_like(file, text, 0600));
   return file;
 }
@@ -78,24 +78,9 @@ struct ErrorBody {
 struct ErrorOnly {
   ErrorBody error;
 };
-struct AppliedBody {
-  std::string state;
-  std::int64_t closed = 0;
-};
 struct UserBody {
   std::string name;
   bool enabled = false;
-};
-struct Added {
-  UserBody user;
-  std::string profile;
-  std::string link;
-  AppliedBody applied;
-};
-struct Changed {
-  UserBody user;
-  std::string change;
-  AppliedBody applied;
 };
 struct Listed {
   std::vector<UserBody> users;
@@ -144,41 +129,17 @@ T parse(const std::string& line) {
 
 }
 
-TEST(AdminJson, UserCommandsGiveOneObjectEach) {
+TEST(AdminJson, PausedUserIsListedAsPaused) {
   TempDir t;
   const auto cfg = make_server(t);
-
-  const auto added = run(users_command, cfg, {"add", "ivan", "--json"});
-  ASSERT_EQ(added.code, 0) << added.out;
-  const auto a = parse<Added>(added.out);
-  EXPECT_EQ(a.user.name, "ivan");
-  EXPECT_TRUE(a.user.enabled);
-  EXPECT_NE(a.profile.find("[reality]\nserver = \"192.0.2.1\""), std::string::npos) << a.profile;
-  EXPECT_FALSE(a.link.empty());
-  EXPECT_EQ(a.applied.state, "by_hand");
-
-  const auto link = run(users_command, cfg, {"link", "ivan", "--json"});
-  ASSERT_EQ(link.code, 0);
-  EXPECT_NE(link.out.find("\"link\":\"" + a.link + "\""), std::string::npos) << link.out;
-
-  const auto off = run(users_command, cfg, {"disable", "--json", "ivan"});
-  ASSERT_EQ(off.code, 0) << off.out;
-  const auto c = parse<Changed>(off.out);
-  EXPECT_EQ(c.change, "disabled");
-  EXPECT_FALSE(c.user.enabled);
-
+  ASSERT_EQ(run(users_command, cfg, {"add", "ivan", "--json"}).code, 0);
   ASSERT_EQ(run(users_command, cfg, {"add", "olga", "--json"}).code, 0);
-  const auto listed = run(users_command, cfg, {"list", "--json"});
-  const auto l = parse<Listed>(listed.out);
+  ASSERT_EQ(run(users_command, cfg, {"disable", "ivan", "--json"}).code, 0);
+  const auto l = parse<Listed>(run(users_command, cfg, {"list", "--json"}).out);
   ASSERT_EQ(l.users.size(), 2u);
   EXPECT_EQ(l.users[0].name, "ivan");
   EXPECT_FALSE(l.users[0].enabled);
-  EXPECT_EQ(l.users[1].name, "olga");
   EXPECT_TRUE(l.users[1].enabled);
-
-  const auto removed = run(users_command, cfg, {"remove", "ivan", "--json"});
-  EXPECT_EQ(parse<Changed>(removed.out).change, "removed");
-  EXPECT_EQ(parse<Listed>(run(users_command, cfg, {"list", "--json"}).out).users.size(), 1u);
 }
 
 TEST(AdminJson, UserErrorsAreObjectsWithTheUsualExitCode) {
@@ -217,8 +178,9 @@ TEST(AdminJson, ConfigValuesKeepTheirType) {
 
   r = run(settings_command, cfg, {"set", "tunnel.dns", "1.1.1.1, 9.9.9.9", "--json"});
   EXPECT_EQ(r.code, 0);
-  EXPECT_EQ(r.out, "{\"key\":\"tunnel.dns\",\"set\":true,\"value\":[\"1.1.1.1\",\"9.9.9.9\"],\"default\":\"\","
-                   "\"restart\":true}\n");
+  EXPECT_EQ(r.out,
+            "{\"key\":\"tunnel.dns\",\"set\":true,\"value\":[\"1.1.1.1\",\"9.9.9.9\"],\"default\":\"\","
+            "\"restart\":true}\n");
   r = run(settings_command, cfg, {"get", "reality.enabled", "--json"});
   EXPECT_NE(r.out.find("\"value\":true"), std::string::npos) << r.out;
 }
@@ -259,6 +221,10 @@ TEST(AdminJson, ConfigErrorsNameTheSetting) {
   r = run(settings_command, cfg, {"get", "tunnel.nope", "--json"});
   EXPECT_EQ(r.code, 1);
   EXPECT_EQ(parse<ErrorOnly>(r.out).error.key, "tunnel.nope");
+
+  r = run(settings_command, cfg, {"unset", "tunnel.pool", "--json"});
+  EXPECT_EQ(r.code, 2);
+  EXPECT_EQ(parse<ErrorOnly>(r.out).error.key, "tunnel.pool");
   EXPECT_EQ(roommate::app::read_file(cfg), before);
 }
 
@@ -273,8 +239,9 @@ TEST(AdminJson, SeveralSettingsAreSavedTogetherOrNotAtAll) {
   EXPECT_EQ(parse<ErrorOnly>(r.out).error.key, "tunnel.pool");
   EXPECT_EQ(run(settings_command, cfg, {"set", "tunnel.mtu", "1400", "tunnel.pool"}).code, 1);
   EXPECT_EQ(roommate::app::read_file(cfg), before);
-  r = run(settings_command, cfg, {"set", "reality.enabled", "false", "websocket.enabled", "true", "websocket.certificate",
-                                "roommate", "quic.enabled", "false", "--json"});
+  r = run(settings_command, cfg,
+          {"set", "reality.enabled", "false", "websocket.enabled", "true", "websocket.certificate", "roommate",
+           "quic.enabled", "false", "--json"});
   EXPECT_EQ(r.code, 0) << r.out;
   const auto now = roommated::load_config(cfg);
   ASSERT_TRUE(now);
@@ -289,7 +256,9 @@ TEST(AdminJson, RealityTakesOnlyAWebsiteThatFits) {
   const auto set = [&](CoverVerdict v) {
     std::vector<std::string> args{"set", "reality.target", "www.new.test:443", "--json"};
     std::vector<char*> argv;
-    for (auto& a : args) argv.push_back(a.data());
+    for (auto& a : args) {
+      argv.push_back(a.data());
+    }
     testing::internal::CaptureStdout();
     (void)config_command(cfg, static_cast<int>(argv.size()), argv.data(),
                          [v](const std::string&, std::uint16_t, const std::string&) { return v; });
@@ -355,9 +324,12 @@ TEST(AdminJson, CatalogListShowsServicesWithTheirRanges) {
                                              "[[service]]\nid = \"two\"\nname = \"Two\"\ndomains = [\"two.test\"]\n"
                                              "asn = [64500]\nreviewed = true\ndefault = false\n",
                                              0600));
-  ASSERT_TRUE(save_ranges(ranges, {{"two", {1700000000, {*roommate::core::Ipv4Prefix::parse("198.51.100.0/24"),
-                                                         *roommate::core::Ipv4Prefix::parse("203.0.113.0/24")}}}}));
-  const auto cfg = make_server(t, "[routing]\ncatalog = \"" + catalog.string() + "\"\nranges = \"" + ranges.string() + "\"\n");
+  ASSERT_TRUE(save_ranges(ranges, {{"two",
+                                    {1700000000,
+                                     {*roommate::core::Ipv4Prefix::parse("198.51.100.0/24"),
+                                      *roommate::core::Ipv4Prefix::parse("203.0.113.0/24")}}}}));
+  const auto cfg =
+      make_server(t, "[routing]\ncatalog = \"" + catalog.string() + "\"\nranges = \"" + ranges.string() + "\"\n");
   const auto r = run(catalog_command, cfg, {"list", "--json"});
   ASSERT_EQ(r.code, 0) << r.out;
   EXPECT_EQ(r.out,
@@ -371,7 +343,8 @@ TEST(AdminJson, CatalogListShowsServicesWithTheirRanges) {
 TEST(AdminJson, AppliedSaysWhatHappened) {
   TempDir t;
   EXPECT_EQ(json::applied_doc(apply_change({}, "users")).state, roommate::admin::ApplyState::by_hand);
-  EXPECT_EQ(json::applied_doc(apply_change(t.dir / "control.sock", "users")).state, roommate::admin::ApplyState::not_running);
+  EXPECT_EQ(json::applied_doc(apply_change(t.dir / "control.sock", "users")).state,
+            roommate::admin::ApplyState::not_running);
   std::string reply = "ok closed=2";
   auto server = ControlServer::start(t.dir / "control.sock", [&](std::string_view) { return reply; });
   ASSERT_TRUE(server) << server.error();
@@ -379,7 +352,8 @@ TEST(AdminJson, AppliedSaysWhatHappened) {
   EXPECT_EQ(d.state, roommate::admin::ApplyState::applied);
   EXPECT_EQ(d.closed, 2);
   reply = "error bad";
-  EXPECT_EQ(json::applied_doc(apply_change(t.dir / "control.sock", "users")).state, roommate::admin::ApplyState::refused);
+  EXPECT_EQ(json::applied_doc(apply_change(t.dir / "control.sock", "users")).state,
+            roommate::admin::ApplyState::refused);
 }
 
 TEST(EditLockTest, SecondHolderWaitsThenGetsBusy) {
@@ -393,7 +367,9 @@ TEST(EditLockTest, SecondHolderWaitsThenGetsBusy) {
   ASSERT_FALSE(second);
   EXPECT_TRUE(second.error().starts_with("busy")) << second.error();
   EXPECT_GE(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(200));
-  { auto released = std::move(*first); }
+  {
+    auto released = std::move(*first);
+  }
   EXPECT_TRUE(lock_edits(file, std::chrono::milliseconds(0)));
 }
 
@@ -435,12 +411,14 @@ TEST(AdminJson, ConfigListChoicesAreAccepted) {
   roommate::admin::SettingListDoc list;
   ASSERT_FALSE(glz::read<glz::opts{.error_on_unknown_keys = false}>(list, r.out)) << r.out;
   // REALITY has port 443 here, so the custom certificate needs another one first.
-  EXPECT_NE(run(settings_command, cfg, {"set", "websocket.certificate", "roommate", "--json"}).out.find("websocket.address"),
-            std::string::npos);
+  EXPECT_NE(
+      run(settings_command, cfg, {"set", "websocket.certificate", "roommate", "--json"}).out.find("websocket.address"),
+      std::string::npos);
   EXPECT_EQ(run(settings_command, cfg, {"set", "websocket.address", "0.0.0.0:8443", "--json"}).code, 0);
   int with_choices = 0;
   // "files" needs a certificate that was sent before.
-  EXPECT_NE(run(settings_command, cfg, {"set", "websocket.certificate", "files", "--json"}).out.find("no certificate was sent yet"),
+  EXPECT_NE(run(settings_command, cfg, {"set", "websocket.certificate", "files", "--json"})
+                .out.find("no certificate was sent yet"),
             std::string::npos);
   for (const auto& s : list.settings) {
     EXPECT_FALSE(s.label.empty()) << s.key;

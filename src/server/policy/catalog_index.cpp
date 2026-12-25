@@ -3,8 +3,8 @@
 #include <algorithm>
 
 #include "core/base/crypto.hpp"
-#include "core/dns/dns.hpp"
 #include "core/base/text.hpp"
+#include "core/dns/dns.hpp"
 
 namespace roommate::server {
 

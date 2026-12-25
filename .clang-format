@@ -1,0 +1,8 @@
+BasedOnStyle: Google
+ColumnLimit: 120
+AccessModifierOffset: -2
+DerivePointerAlignment: false
+FixNamespaceComments: false
+IncludeBlocks: Preserve
+SortIncludes: CaseSensitive
+InsertBraces: true

@@ -14,8 +14,9 @@ TEST(TomlText, SetKeepsCommentsAndOtherLines) {
   t.set("a", "w", "true");
   t.set("a", "enabled", "false");
   t.set("c", "v", toml_str("a\"b"));
-  EXPECT_EQ(t.text(), "# top\n[a]\nenabled = false\nx = 2  # why\ny = [\"r\"]\nw = true\n\n# about b\n[b]\nz = \"s\"\n"
-                      "\n[c]\nv = \"a\\\"b\"\n");
+  EXPECT_EQ(t.text(),
+            "# top\n[a]\nenabled = false\nx = 2  # why\ny = [\"r\"]\nw = true\n\n# about b\n[b]\nz = \"s\"\n"
+            "\n[c]\nv = \"a\\\"b\"\n");
   t.remove("a", "w");
   EXPECT_FALSE(t.raw("a", "w"));
 }

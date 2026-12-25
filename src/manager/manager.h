@@ -5,7 +5,8 @@
 //
 // The app sends requests as JSON and shows what comes back; it decides nothing itself. Requests:
 //   {"id":7,"do":"servers.add","name":"Frankfurt","host":"203.0.113.5","port":22,"user":"root",
-//    "key":{"kind":"device"}}          or "key":{"kind":"file","text":"-----BEGIN…","passphrase":"…","label":"id_ed25519"}
+//    "key":{"kind":"device"}}          or
+//    "key":{"kind":"file","text":"-----BEGIN…","passphrase":"…","label":"id_ed25519"}
 //   -> {"pending":"…","fingerprint":"SHA256:…"}; then "servers.trust" or "servers.cancel" with "pending".
 // Quick, answered by rm_manager_query: servers.list, device_key.line {"limited":bool},
 //   user_name.check {"name"}, device.suggested_name.
@@ -15,9 +16,10 @@
 //   servers.selftest, servers.recheck_sudo, servers.restart,
 //   users.add {"servers":[…],"name"}, users.pause, users.resume, users.remove, users.link
 //   {"server","name"}, device.connect {"server","name"},
-//   settings.list, settings.set {"server","setting","value"} or {"server","changes":{…}} (several at once), settings.unset {"server","setting"},
-//   settings.certificate {"server","value"} (certificate and key, PEM; websocket.certificate = files uses it),
-//   catalog.list, catalog.refresh, access.list, access.remove {"server","fingerprint"}.
+//   settings.list, settings.set {"server","setting","value"} or {"server","changes":{…}} (several at once),
+//   settings.unset {"server","setting"}, settings.certificate {"server","value"} (certificate and key, PEM;
+//   websocket.certificate = files uses it), catalog.list, catalog.refresh, access.list, access.remove
+//   {"server","fingerprint"}.
 // Events: {"id":7,"result":{…}} or {"id":7,"error":{"kind":"…","key":"…","message":"…"}};
 //   {"event":"servers","servers":[…]} whenever a server or its state changes.
 //
@@ -49,8 +51,7 @@ typedef struct {
 } rm_manager_host;
 
 // data_dir: a folder the manager keeps its list of servers in. NULL and *error on failure.
-rm_manager* rm_manager_create(const char* data_dir, const char* device_name, rm_manager_host host,
-                              char** error);
+rm_manager* rm_manager_create(const char* data_dir, const char* device_name, rm_manager_host host, char** error);
 char* rm_manager_query(rm_manager* m, const char* request_json);
 void rm_manager_send(rm_manager* m, const char* request_json);
 // Waits for running requests to end, then frees.

@@ -161,8 +161,8 @@ struct DnsOverride::Impl {
   bool active = false;
 
   void save() {
-    Cf<CFDataRef> data(CFPropertyListCreateData(kCFAllocatorDefault, originals.ref, kCFPropertyListBinaryFormat_v1_0,
-                                                0, nullptr));
+    Cf<CFDataRef> data(
+        CFPropertyListCreateData(kCFAllocatorDefault, originals.ref, kCFPropertyListBinaryFormat_v1_0, 0, nullptr));
     if (!data) {
       return;
     }

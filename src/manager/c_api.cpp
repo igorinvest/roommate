@@ -76,14 +76,17 @@ rm_manager* rm_manager_create(const char* data_dir, const char* device_name, rm_
       h.secret_delete(h.context, name.c_str());
     }
   };
-  return new rm_manager{std::make_unique<Manager>(data_dir, device_name != nullptr ? device_name : "", std::move(host))};
+  return new rm_manager{
+      std::make_unique<Manager>(data_dir, device_name != nullptr ? device_name : "", std::move(host))};
 }
 
 char* rm_manager_query(rm_manager* m, const char* request_json) {
   return copy(m->m->query(request_json != nullptr ? request_json : ""));
 }
 
-void rm_manager_send(rm_manager* m, const char* request_json) { m->m->send(request_json != nullptr ? request_json : ""); }
+void rm_manager_send(rm_manager* m, const char* request_json) {
+  m->m->send(request_json != nullptr ? request_json : "");
+}
 
 void rm_manager_free(rm_manager* m) { delete m; }
 

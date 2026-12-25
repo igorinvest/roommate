@@ -22,16 +22,29 @@ std::string not_a_websocket(int status) {
 
 std::string close_text(WsClose why, int detail) {
   switch (why) {
-    case WsClose::connect_failed: return "The server cannot be reached. Check your internet connection.";
+    case WsClose::connect_failed:
+      return "The server cannot be reached. Check your internet connection.";
     case WsClose::tls_failed:
       return "No secure connection to the server: its certificate was not accepted, or this network interferes.";
-    case WsClose::upgrade_failed: return not_a_websocket(detail);
-    case WsClose::protocol: return "The server's answer could not be understood.";
-    case WsClose::remote: return "The server closed the connection.";
-    case WsClose::io: return "The connection was lost.";
-    case WsClose::refused: return "Roommate on the server refused the connection (" + std::to_string(detail) + ").";
+    case WsClose::upgrade_failed:
+      return not_a_websocket(detail);
+    case WsClose::protocol:
+      return "The server's answer could not be understood.";
+    case WsClose::remote:
+      return "The server closed the connection.";
+    case WsClose::io:
+      return "The connection was lost.";
+    case WsClose::refused:
+      return "Roommate on the server refused the connection (" + std::to_string(detail) + ").";
+    case WsClose::too_many_devices:
+      return "This profile is in use on as many devices as the server allows. Disconnect another one, or ask whoever "
+             "runs "
+             "the server for a profile of your own.";
+    case WsClose::server_full:
+      return "The server has no free place now. Try again later.";
     case WsClose::none:
-    case WsClose::local: break;
+    case WsClose::local:
+      break;
   }
   return {};
 }

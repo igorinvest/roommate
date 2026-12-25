@@ -102,8 +102,8 @@ int self_test(const DaemonConfig& cfg, const std::vector<User>& users, std::chro
       std::this_thread::sleep_for(std::chrono::milliseconds(500));
       st = ws_over_tls(at, domain, set.websocket->path);
     }
-    line(st.starts_with("HTTP/1.1 101"), "WS tunnel through the web server at https://" + domain +
-                                             set.websocket->path + ": " + st);
+    line(st.starts_with("HTTP/1.1 101"),
+         "WS tunnel through the web server at https://" + domain + set.websocket->path + ": " + st);
   }
   if (set.quic) {
     const auto port = set.quic->listen.port;
@@ -186,7 +186,10 @@ int selftest_command(const std::filesystem::path& config_path, int argc, char** 
     const Say collect = [&doc](const std::string& line) {
       const std::string head = line.substr(0, 6);
       const std::string text = line.size() > 6 ? line.substr(6) : std::string();
-      doc.checks.push_back({head == "ok    " ? CheckResult::ok : head == "WARN  " ? CheckResult::warn : CheckResult::fail, text});
+      doc.checks.push_back({head == "ok    "   ? CheckResult::ok
+                            : head == "WARN  " ? CheckResult::warn
+                                               : CheckResult::fail,
+                            text});
     };
     const int problems = self_test(*cfg, *users, std::chrono::seconds(10), collect, domain);
     doc.passed = problems == 0;

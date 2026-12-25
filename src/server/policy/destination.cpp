@@ -9,13 +9,19 @@ namespace roommate::server {
 
 int http_status(StreamRefusal r) noexcept {
   switch (r) {
-    case StreamRefusal::none: return 200;
-    case StreamRefusal::malformed: return 400;
+    case StreamRefusal::none:
+      return 200;
+    case StreamRefusal::malformed:
+      return 400;
     case StreamRefusal::limit:
-    case StreamRefusal::rate: return 429;
-    case StreamRefusal::connect: return 502;
-    case StreamRefusal::timeout: return 504;
-    default: return 403;
+    case StreamRefusal::rate:
+      return 429;
+    case StreamRefusal::connect:
+      return 502;
+    case StreamRefusal::timeout:
+      return 504;
+    default:
+      return 403;
   }
 }
 

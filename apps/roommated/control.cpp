@@ -165,7 +165,7 @@ ControlServer::ControlServer(std::unique_ptr<Impl> impl) : impl_(std::move(impl)
 ControlServer::~ControlServer() = default;
 
 std::expected<std::unique_ptr<ControlServer>, std::string> ControlServer::start(const std::filesystem::path& path,
-                                                                              Handler handler) {
+                                                                                Handler handler) {
   sockaddr_un addr{};
   if (!make_address(path, addr)) {
     return std::unexpected("path is empty or too long for a socket");

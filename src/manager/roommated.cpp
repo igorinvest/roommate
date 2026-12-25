@@ -1,4 +1,4 @@
-#include "roommated.hpp"
+#include "manager/roommated.hpp"
 
 #include <charconv>
 #include <cstdio>
@@ -23,7 +23,8 @@ std::string trimmed(std::string_view s) {
 
 ManagerError unreadable(const std::string& what, const Output& o) {
   auto detail = trimmed(o.err);
-  return {Fail::unreadable, "", what + " failed (exit " + std::to_string(o.code) + ")" + (detail.empty() ? "" : ": " + detail)};
+  return {Fail::unreadable, "",
+          what + " failed (exit " + std::to_string(o.code) + ")" + (detail.empty() ? "" : ": " + detail)};
 }
 
 // `roommated remote` refusing what a limited key asked ("this key may only run …", "may not …").
@@ -185,9 +186,7 @@ Got<admin::UserChangedDoc> Roommated::set_enabled(const std::string& name, bool 
   return json<admin::UserChangedDoc>({"user", enabled ? "enable" : "disable", name, "--json"}, {0, 4});
 }
 
-Got<admin::SettingListDoc> Roommated::settings() {
-  return json<admin::SettingListDoc>({"config", "list", "--json"});
-}
+Got<admin::SettingListDoc> Roommated::settings() { return json<admin::SettingListDoc>({"config", "list", "--json"}); }
 
 Got<admin::SettingDoc> Roommated::set(const std::map<std::string, std::string>& changes) {
   std::vector<std::string> args{"config", "set"};

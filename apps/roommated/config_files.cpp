@@ -71,8 +71,7 @@ std::expected<std::vector<User>, AppError> users_from(const toml::parse_result& 
   return users;
 }
 
-std::expected<CatalogFile, AppError> catalog_from(const toml::parse_result& parsed,
-                                                  const std::filesystem::path& path) {
+std::expected<CatalogFile, AppError> catalog_from(const toml::parse_result& parsed, const std::filesystem::path& path) {
   if (!parsed) {
     return std::unexpected(syntax_error(path, parsed.error()));
   }

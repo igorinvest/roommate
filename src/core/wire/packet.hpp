@@ -49,4 +49,8 @@ std::optional<Udp4> udp_v4(std::span<const std::uint8_t> pkt) noexcept;
 std::vector<std::uint8_t> build_udp_v4(Ipv4 src, std::uint16_t src_port, Ipv4 dst, std::uint16_t dst_port,
                                        std::span<const std::uint8_t> payload);
 
+// The answer that tells a program at once that nothing is at the address it sent pkt to: a TCP reset, or
+// for UDP an ICMP "port unreachable". Empty when such a packet gets no answer.
+std::vector<std::uint8_t> refusal_v4(std::span<const std::uint8_t> pkt);
+
 }

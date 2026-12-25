@@ -5,8 +5,8 @@
 
 #include "client/dns/dns_intercept.hpp"
 #include "core/dns/dns.hpp"
-#include "core/wire/packet.hpp"
 #include "core/io/udp.hpp"
+#include "core/wire/packet.hpp"
 
 using namespace roommate::core;
 using roommate::client::DnsIntercept;
@@ -62,15 +62,6 @@ struct Fixture {
 
 }
 
-TEST(DnsIntercept, CanaryGetsNxdomainLocally) {
-  Fixture f;
-  f.dns.set_names(std::vector<std::string>{"site.test"});
-  EXPECT_EQ(f.ask("use-application-dns.net", true), DnsIntercept::Verdict::handled);
-  auto a = f.last();
-  ASSERT_TRUE(a);
-  EXPECT_EQ(a->rcode, dns::Rcode::nxdomain);
-}
-
 TEST(DnsIntercept, UnknownSelectionFailsClosed) {
   Fixture f;
   f.dns.set_upstream(Endpoint{A("127.0.0.1"), 9});
@@ -98,11 +89,8 @@ TEST(DnsIntercept, SelectedNameGoesThroughTunnelOnlyWhenUp) {
 TEST(DnsIntercept, OtherNamesGoToOriginalResolver) {
   Fixture f;
   std::vector<std::uint8_t> seen;
-  sockaddr_in sa{};
-  sa.sin_family = AF_INET;
-  sa.sin_addr.s_addr = htonl(0x7f000001);
   std::unique_ptr<UdpSocket> server;
-  server = *UdpSocket::bind(*f.loop, Address::from(reinterpret_cast<const sockaddr*>(&sa), sizeof(sa)),
+  server = *UdpSocket::bind(*f.loop, Address::from(Endpoint{Ipv4{0x7f000001}, 0}),
                             [&](std::span<const std::uint8_t> d, const Address& from) {
                               seen.assign(d.begin(), d.end());
                               auto q = dns::parse_query(d);

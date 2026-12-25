@@ -48,8 +48,8 @@ struct PortRules {
   // Only `allowed` is open then; `blocked` still applies.
   bool only_allowed = false;
   // Web; mail apps; calls; notifications of Apple and Google; calls.
-  std::vector<PortRange> allowed{{80, 80},     {443, 443},   {465, 465},   {587, 587},   {993, 993},
-                                 {995, 995},   {3478, 3481}, {5223, 5223}, {5228, 5230}, {19302, 19309}};
+  std::vector<PortRange> allowed{{80, 80},   {443, 443},   {465, 465},   {587, 587},   {993, 993},
+                                 {995, 995}, {3478, 3481}, {5223, 5223}, {5228, 5230}, {19302, 19309}};
   bool operator==(const PortRules&) const = default;
 };
 

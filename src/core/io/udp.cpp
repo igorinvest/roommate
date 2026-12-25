@@ -3,6 +3,7 @@
 #include <array>
 
 #include <fcntl.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 namespace roommate::core {
@@ -35,6 +36,24 @@ void on_read(uv_udp_t* h, ssize_t n, const uv_buf_t*, const sockaddr* addr, unsi
   const socklen_t len = addr->sa_family == AF_INET6 ? sizeof(sockaddr_in6) : sizeof(sockaddr_in);
   st->on_recv({reinterpret_cast<const std::uint8_t*>(st->buf.data()), static_cast<std::size_t>(n)},
               core::Address::from(addr, len));
+}
+
+// Room for what arrives while this thread is busy.
+void set_buffers(uv_udp_t& h) {
+  int size = 4 << 20;
+  uv_recv_buffer_size(reinterpret_cast<uv_handle_t*>(&h), &size);
+  size = 4 << 20;
+  uv_send_buffer_size(reinterpret_cast<uv_handle_t*>(&h), &size);
+#ifdef __linux__
+  // Linux quietly cuts these to a system limit of about 200 KB, unless a program that may set up networks
+  // (CAP_NET_ADMIN), as this one, asks this way. Without that right the sizes above stay.
+  uv_os_fd_t fd = -1;
+  if (uv_fileno(reinterpret_cast<uv_handle_t*>(&h), &fd) == 0) {
+    size = 4 << 20;
+    ::setsockopt(fd, SOL_SOCKET, SO_RCVBUFFORCE, &size, sizeof(size));
+    ::setsockopt(fd, SOL_SOCKET, SO_SNDBUFFORCE, &size, sizeof(size));
+  }
+#endif
 }
 
 }
@@ -101,10 +120,7 @@ Status UdpSocket::start() {
     return fail(Errc::socket);
   }
   local_.len = static_cast<socklen_t>(len);
-  int size = 4 << 20;
-  uv_recv_buffer_size(reinterpret_cast<uv_handle_t*>(&state_->handle), &size);
-  size = 4 << 20;
-  uv_send_buffer_size(reinterpret_cast<uv_handle_t*>(&state_->handle), &size);
+  set_buffers(state_->handle);
   if (uv_udp_recv_start(&state_->handle, on_alloc, on_read) != 0) {
     return fail(Errc::socket);
   }

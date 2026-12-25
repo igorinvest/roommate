@@ -2,10 +2,8 @@
 
 #include <algorithm>
 
-#include <netinet/in.h>
-
-#include "core/wire/packet.hpp"
 #include "core/base/text.hpp"
+#include "core/wire/packet.hpp"
 
 namespace roommate::client {
 
@@ -16,8 +14,8 @@ std::optional<std::vector<std::string>> chosen_names(const std::optional<core::p
   }
   std::vector<std::string> names;
   for (const auto& svc : catalog->services) {
-    const bool chosen = services.empty() ? svc.selected
-                                         : std::find(services.begin(), services.end(), svc.id) != services.end();
+    const bool chosen =
+        services.empty() ? svc.selected : std::find(services.begin(), services.end(), svc.id) != services.end();
     if (!chosen) {
       continue;
     }
@@ -62,14 +60,9 @@ bool DnsRelay::set_system_dns(core::Ipv4 system_dns) {
 }
 
 bool DnsRelay::listen() {
-  sockaddr_in sa{};
-  sa.sin_family = AF_INET;
-  sa.sin_port = htons(53);
-  sa.sin_addr.s_addr = htonl(0x7f000001u);
-  auto sock = core::UdpSocket::bind(loop_, core::Address::from(reinterpret_cast<const sockaddr*>(&sa), sizeof(sa)),
-                                    [this](std::span<const std::uint8_t> d, const core::Address& from) {
-                                      from_listener(d, from);
-                                    });
+  auto sock = core::UdpSocket::bind(
+      loop_, core::Address::from(core::Endpoint{core::Ipv4{0x7f000001u}, 53}),
+      [this](std::span<const std::uint8_t> d, const core::Address& from) { from_listener(d, from); });
   if (!sock) {
     return false;
   }

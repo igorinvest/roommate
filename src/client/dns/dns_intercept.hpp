@@ -9,8 +9,9 @@
 #include <string>
 #include <vector>
 
-#include "core/io/loop.hpp"
+#include "core/base/lifetime.hpp"
 #include "core/base/net.hpp"
+#include "core/io/loop.hpp"
 #include "core/wire/packet.hpp"
 
 namespace roommate::client {
@@ -53,7 +54,7 @@ private:
   std::map<std::uint64_t, std::unique_ptr<Pending>> pending_;
   std::uint64_t next_ = 0;
   Stats stats_;
-  std::shared_ptr<bool> alive_;
+  core::Lifetime lifetime_;
 };
 
 }

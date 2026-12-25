@@ -46,7 +46,7 @@ struct Host {
 };
 
 class Manager {
- public:
+public:
   // Keeps its list of servers in `data_dir`/servers.json. `device_name` labels this device's key on
   // servers ("roommate-app <device_name> <date>").
   Manager(std::filesystem::path data_dir, std::string device_name, Host host);
@@ -61,7 +61,7 @@ class Manager {
 
   struct Impl;
 
- private:
+private:
   std::unique_ptr<Impl> impl_;
 };
 

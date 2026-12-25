@@ -54,7 +54,9 @@ public:
   Timer& operator=(const Timer&) = delete;
 
   void start(std::chrono::milliseconds timeout, std::chrono::milliseconds repeat, Callback cb);
-  void start(std::chrono::milliseconds timeout, Callback cb) { start(timeout, std::chrono::milliseconds{0}, std::move(cb)); }
+  void start(std::chrono::milliseconds timeout, Callback cb) {
+    start(timeout, std::chrono::milliseconds{0}, std::move(cb));
+  }
   void stop();
   bool active() const noexcept;
 

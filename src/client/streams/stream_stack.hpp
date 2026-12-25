@@ -13,25 +13,13 @@
 
 #include "core/base/errc.hpp"
 #include "core/io/loop.hpp"
+#include "core/io/streams.hpp"
 
 struct tcp_pcb;
 struct pbuf;
 struct netif;
-struct ip4_addr;
 
 namespace roommate::client {
-
-// CONNECT streams to the server (HTTP/2 inside REALITY, later HTTP/3). Ids are the carrier's
-// stream ids.
-class StreamCarrier {
-public:
-  virtual ~StreamCarrier() = default;
-  virtual core::Result<std::int64_t> open(std::string_view authority) = 0;
-  virtual bool write(std::int64_t id, std::span<const std::uint8_t> data) = 0;
-  virtual void finish(std::int64_t id) = 0;
-  virtual void reset(std::int64_t id) = 0;
-  virtual void consumed(std::int64_t id, std::size_t n) = 0;
-};
 
 // The client end of the stream data path: the user's TCP flows end here, in lwIP, and only their
 // bytes travel to the server, one CONNECT stream per flow. A new flow's SYN is held until the server
@@ -50,20 +38,20 @@ public:
 
   // The carrier for new flows (null: new flows take the packet path). Flows keep the carrier they
   // were opened on, so a switch resets nothing.
-  void set_carrier(StreamCarrier* carrier) { carrier_ = carrier; }
+  void set_carrier(core::StreamCarrier* carrier) { carrier_ = carrier; }
   // The carrier's connection is gone: its flows end (the app gets a RST). Call before destroying it.
-  void remove_carrier(StreamCarrier* carrier);
+  void remove_carrier(core::StreamCarrier* carrier);
   // A packet read from the TUN. Returns false when the packet takes the packet path: not TCP, a new
   // flow while no carrier accepts one, or a flow that is not ours (opened on the packet path, or
   // already ended here).
   bool input(std::span<const std::uint8_t> packet);
 
   // Events of a stream on the given carrier.
-  void on_response(StreamCarrier* c, std::int64_t id, int status);
-  void on_data(StreamCarrier* c, std::int64_t id, std::span<const std::uint8_t> data);
-  void on_fin(StreamCarrier* c, std::int64_t id);
-  void on_closed(StreamCarrier* c, std::int64_t id);
-  void on_writable(StreamCarrier* c, std::int64_t id);
+  void on_response(core::StreamCarrier* c, core::StreamId id, int status);
+  void on_data(core::StreamCarrier* c, core::StreamId id, std::span<const std::uint8_t> data);
+  void on_fin(core::StreamCarrier* c, core::StreamId id);
+  void on_closed(core::StreamCarrier* c, core::StreamId id);
+  void on_writable(core::StreamCarrier* c, core::StreamId id);
 
   std::size_t flows() const noexcept { return flows_.size(); }
   std::uint64_t opened() const noexcept { return opened_; }
@@ -93,17 +81,20 @@ private:
   void settle();
   void abort_all();
   void sweep();
-  Flow* by_id(StreamCarrier* c, std::int64_t id);
-  using Id = std::pair<StreamCarrier*, std::int64_t>;
+  Flow* by_id(core::StreamCarrier* c, core::StreamId id);
+  using Id = std::pair<core::StreamCarrier*, core::StreamId>;
 
-  static std::int8_t on_accept(void* arg, tcp_pcb* pcb, std::int8_t err);
-  static std::int8_t on_recv(void* arg, tcp_pcb* pcb, pbuf* p, std::int8_t err);
-  static std::int8_t on_sent(void* arg, tcp_pcb* pcb, std::uint16_t len);
-  static void on_err(void* arg, std::int8_t err);
-  static std::int8_t netif_output(netif* nif, pbuf* p, const ip4_addr* addr);
+  // What lwIP reports, through the plain functions in Lwip (lwip_callbacks.hpp).
+  struct Lwip;
+  bool on_accept(tcp_pcb* pcb);
+  void on_app_data(Flow* f, const pbuf* p);
+  void on_app_fin(Flow* f);
+  void on_app_took(Flow* f, std::size_t n);
+  void on_app_gone(Flow* f);
+  void to_app(const pbuf* p);
 
   Output out_;
-  StreamCarrier* carrier_ = nullptr;
+  core::StreamCarrier* carrier_ = nullptr;
   std::unique_ptr<netif> netif_;
   tcp_pcb* listener_ = nullptr;
   core::Timer timer_;

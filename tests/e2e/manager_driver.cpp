@@ -94,8 +94,8 @@ int main(int argc, char** argv) {
   };
   h.device_key = [key]() -> std::optional<std::array<std::uint8_t, 65>> {
     std::array<std::uint8_t, 65> p{};
-    if (EC_POINT_point2oct(EC_KEY_get0_group(key), EC_KEY_get0_public_key(key), POINT_CONVERSION_UNCOMPRESSED,
-                           p.data(), p.size(), nullptr) != p.size()) {
+    if (EC_POINT_point2oct(EC_KEY_get0_group(key), EC_KEY_get0_public_key(key), POINT_CONVERSION_UNCOMPRESSED, p.data(),
+                           p.size(), nullptr) != p.size()) {
       return std::nullopt;
     }
     return p;

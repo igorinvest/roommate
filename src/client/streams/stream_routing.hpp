@@ -5,17 +5,15 @@
 #include <memory>
 #include <span>
 
+#include "client/streams/stream_stack.hpp"
 #include "core/base/errc.hpp"
 #include "core/io/loop.hpp"
-#include "core/quic/quic.hpp"
-#include "client/streams/stream_stack.hpp"
-#include "client/connection/ws_client.hpp"
+#include "core/io/streams.hpp"
 
 namespace roommate::client {
 
-class WsCarrier;
-class QuicCarrier;
-
+// Which connection carries the TCP streams: the one the client signed in over, or QUIC. TCP leaves the packet
+// path while there is one.
 class StreamRouting {
 public:
   using Output = std::function<void(std::span<const std::uint8_t>)>;
@@ -26,33 +24,29 @@ public:
   StreamRouting(const StreamRouting&) = delete;
   StreamRouting& operator=(const StreamRouting&) = delete;
 
-  void start_ws(WsClient* ws, bool wanted, unsigned mtu);
+  // A carrier is null when its connection carries no streams. stop_ws() and drop_quic() end the flows of one;
+  // it may be gone already.
+  void start_ws(core::StreamCarrier* ws, unsigned mtu);
   void stop_ws();
-  void use_quic(core::quic::Conn* conn, bool wanted, unsigned mtu);
+  void use_quic(core::StreamCarrier* quic, unsigned mtu);
   void drop_quic();
   void prefer_quic(bool quic);
   bool input(std::span<const std::uint8_t> packet);
   void reset();
 
-  void quic_response(std::int64_t id, int status);
-  void quic_data(std::int64_t id, std::span<const std::uint8_t> data);
-  void quic_fin(std::int64_t id);
-  void quic_closed(std::int64_t id);
-  void quic_writable(std::int64_t id);
-
 private:
   bool ensure_stack(unsigned mtu);
+  void listen(core::StreamCarrier* carrier);
+  void remove(core::StreamCarrier*& carrier);
   void select_carrier();
-  StreamCarrier* quic_carrier() const;
 
   core::Loop& loop_;
   Output to_tun_;
   Failed failed_;
   std::unique_ptr<StreamStack> stack_;
-  std::unique_ptr<WsCarrier> ws_carrier_;
-  std::unique_ptr<QuicCarrier> quic_carrier_;
+  core::StreamCarrier* ws_ = nullptr;
+  core::StreamCarrier* quic_ = nullptr;
   bool prefer_quic_ = false;
-  bool active_ = false;
 };
 
 }

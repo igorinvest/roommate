@@ -24,6 +24,10 @@ done
 
 [[ $(id -u) -eq 0 ]] || { echo "needs root; skipped" >&2; exit 77; }
 
+NET_HELPER=$BUILD/tests/e2e/net_helper
+[[ -x $NET_HELPER ]] || { echo "no $NET_HELPER: build with ROOMMATE_BUILD_TESTS and pass --build DIR" >&2; exit 2; }
+command -v jq >/dev/null || { echo "needs jq (apt install jq)" >&2; exit 2; }
+
 RESULTS=()
 FAILED=0
 
@@ -65,8 +69,8 @@ trap cleanup EXIT
 
 net_up
 WWW=$(make_site)
-start_bg http-internet "$NS_N" python3 -m http.server --bind 0.0.0.0 --directory "$WWW" 80
-start_bg http-domestic "$NS_I" python3 -m http.server --bind $DOMESTIC_IP --directory "$WWW" 80
+start_bg http-internet "$NS_N" "$NET_HELPER" http-files 0.0.0.0 80 "$WWW"
+start_bg http-domestic "$NS_I" "$NET_HELPER" http-files $DOMESTIC_IP 80 "$WWW"
 for _ in $(seq 50); do
   ns "$NS_N" curl -fsS -o /dev/null http://$INTERNET_IP/1k.bin 2>/dev/null && break
   sleep 0.1

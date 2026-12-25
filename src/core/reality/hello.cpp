@@ -138,8 +138,8 @@ bool parse_body(std::span<const std::uint8_t> body, ClientHello& h) {
   Reader r(body);
   std::uint16_t legacy = 0;
   std::span<const std::uint8_t> random, sid, suites, comp, exts;
-  if (!r.u16(legacy) || !r.take(32, random) || !r.vec8(sid) || sid.size() > 32 || !r.vec16(suites) ||
-      suites.empty() || suites.size() % 2 != 0 || !r.vec8(comp) || comp.empty()) {
+  if (!r.u16(legacy) || !r.take(32, random) || !r.vec8(sid) || sid.size() > 32 || !r.vec16(suites) || suites.empty() ||
+      suites.size() % 2 != 0 || !r.vec8(comp) || comp.empty()) {
     return false;
   }
   std::copy(random.begin(), random.end(), h.random.begin());

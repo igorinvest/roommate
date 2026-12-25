@@ -61,8 +61,8 @@ Hello dissect(const Bytes& d) {
       t = 0x0a0a;
     }
     h.extensions.push_back(t);
-    h.values[t] = Bytes(body.begin() + static_cast<std::ptrdiff_t>(i + 4),
-                        body.begin() + static_cast<std::ptrdiff_t>(i + 4 + l));
+    h.values[t] =
+        Bytes(body.begin() + static_cast<std::ptrdiff_t>(i + 4), body.begin() + static_cast<std::ptrdiff_t>(i + 4 + l));
     i += 4 + l;
   }
   return h;
@@ -108,8 +108,8 @@ void same_as_chrome(const char* recording, HelloProfile profile) {
   ASSERT_GT(c.size(), 100u);
   const auto mine = ours(profile);
   if (const char* dump = std::getenv("ROOMMATE_DUMP_HELLO")) {
-    std::ofstream(dump, std::ios::binary).write(reinterpret_cast<const char*>(mine.data()),
-                                                 static_cast<std::streamsize>(mine.size()));
+    std::ofstream(dump, std::ios::binary)
+        .write(reinterpret_cast<const char*>(mine.data()), static_cast<std::streamsize>(mine.size()));
   }
   auto a = dissect(c);
   auto b = dissect(mine);
@@ -129,9 +129,9 @@ void same_as_chrome(const char* recording, HelloProfile profile) {
   EXPECT_EQ(u16_body(a.values[43], 1), u16_body(b.values[43], 1));
   EXPECT_EQ(u16_body(a.values[27], 1), u16_body(b.values[27], 1));
   EXPECT_EQ(key_shares(a.values[51]), key_shares(b.values[51]));
-  for (std::uint16_t t : {std::uint16_t{5}, std::uint16_t{11}, std::uint16_t{16}, std::uint16_t{18},
-                          std::uint16_t{23}, std::uint16_t{35}, std::uint16_t{45}, std::uint16_t{17613},
-                          std::uint16_t{51764}, std::uint16_t{65281}}) {
+  for (std::uint16_t t :
+       {std::uint16_t{5}, std::uint16_t{11}, std::uint16_t{16}, std::uint16_t{18}, std::uint16_t{23}, std::uint16_t{35},
+        std::uint16_t{45}, std::uint16_t{17613}, std::uint16_t{51764}, std::uint16_t{65281}}) {
     EXPECT_EQ(a.values[t], b.values[t]) << t;
   }
   ASSERT_TRUE(b.values.contains(65037));

@@ -2,6 +2,7 @@ add_library(roommate_core_quic
   tls.cpp
   initial.cpp
   conn.cpp
+  callbacks.cpp
   h3.cpp
   streams.cpp
 )

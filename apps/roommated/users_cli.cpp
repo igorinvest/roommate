@@ -16,18 +16,18 @@
 #include <string>
 #include <vector>
 
+#include "client/profile/import_link.hpp"
+#include "client/profile/profile.hpp"
 #include "config.hpp"
 #include "control.hpp"
+#include "core/base/base64.hpp"
+#include "core/base/crypto.hpp"
+#include "core/base/text.hpp"
+#include "core/reality/reality.hpp"
 #include "edit_lock.hpp"
-#include "json_out.hpp"
-#include "client/profile/profile.hpp"
 #include "exit_codes.hpp"
 #include "fs.hpp"
-#include "core/base/text.hpp"
-#include "core/base/base64.hpp"
-#include "client/profile/import_link.hpp"
-#include "core/base/crypto.hpp"
-#include "core/reality/reality.hpp"
+#include "json_out.hpp"
 
 namespace roommated {
 
@@ -71,8 +71,8 @@ std::string render_users(const std::vector<User>& users) {
   return o.str();
 }
 
-std::expected<std::string, AppError> client_config(const DaemonConfig& cfg, const User& u, const std::string& server_arg,
-                                                   Via via) {
+std::expected<std::string, AppError> client_config(const DaemonConfig& cfg, const User& u,
+                                                   const std::string& server_arg, Via via) {
   const auto& set = cfg.server;
   if (via == Via::reality && !set.reality) {
     return std::unexpected(AppError{"", "", "REALITY is not enabled in the configuration ([reality] enabled = true)"});
@@ -127,14 +127,17 @@ roommate::core::proto::Ways offered_ways(const DaemonConfig& cfg) {
   if (const auto& r = cfg.server.reality) {
     // The host stays empty: the server may not know its public address, and the client has one.
     out.reality = roommate::core::proto::RealityOffer{
-        "", r->listen.port, r->server_names.front(),
+        "",
+        r->listen.port,
+        r->server_names.front(),
         roommate::core::base64::encode(roommate::core::reality::public_key(r->private_key), true),
-        roommate::core::hex_encode(r->short_ids.front()), cfg.reality_shaping};
+        roommate::core::hex_encode(r->short_ids.front()),
+        cfg.reality_shaping};
   }
   // Behind a web server, clients need the site's name to get to it: without one there is no such way.
   if (const auto& w = cfg.server.websocket; w && (w->tls || !cfg.domain.empty())) {
-    out.websocket = roommate::core::proto::WebSocketOffer{
-        cfg.domain, w->tls ? w->listen.port : std::uint16_t{443}, w->path, cfg.websocket_pin, cfg.server.quic.has_value()};
+    out.websocket = roommate::core::proto::WebSocketOffer{cfg.domain, w->tls ? w->listen.port : std::uint16_t{443},
+                                                          w->path, cfg.websocket_pin, cfg.server.quic.has_value()};
   }
   out.streams = cfg.server.streams.enabled;
   out.everything = !cfg.listed();
@@ -159,7 +162,9 @@ bool links_break(const DaemonConfig& before, const DaemonConfig& after) {
   }
   const auto now = link(after, via);
   const auto old = link(before, via);
-  const auto file = [](const DaemonConfig& c) { return c.server.websocket && c.server.websocket->tls ? c.server.websocket->tls->cert_file : ""; };
+  const auto file = [](const DaemonConfig& c) {
+    return c.server.websocket && c.server.websocket->tls ? c.server.websocket->tls->cert_file : "";
+  };
   return !now || !old || *now != *old || (via == Via::ws && file(before) != file(after));
 }
 
@@ -177,16 +182,19 @@ User make_user(const std::string& name) {
 namespace user_docs {
 using roommate::admin::UserAddedDoc;
 using roommate::admin::UserChangedDoc;
-using roommate::admin::UserEdit;
 using roommate::admin::UserDoc;
+using roommate::admin::UserEdit;
 using roommate::admin::UserListDoc;
 using roommate::admin::UserProfileDoc;
 
 const char* edit_name(UserEdit e) {
   switch (e) {
-    case UserEdit::removed: return "removed";
-    case UserEdit::enabled: return "enabled";
-    case UserEdit::disabled: return "disabled";
+    case UserEdit::removed:
+      return "removed";
+    case UserEdit::enabled:
+      return "enabled";
+    case UserEdit::disabled:
+      return "disabled";
   }
   return "";
 }

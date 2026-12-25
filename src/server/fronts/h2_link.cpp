@@ -2,6 +2,9 @@
 
 #include <algorithm>
 
+#include "server/server_core.hpp"
+#include "server/sessions/logins.hpp"
+
 namespace roommate::server {
 
 class H2Pipe final : public core::Pipe {
@@ -24,9 +27,10 @@ private:
   core::WsPipe batch_;
 };
 
-H2Link::H2Link(Shard& shard, std::uint64_t control_type)
-    : shard_(shard), control_type_(control_type),
-      reader_(std::max<std::size_t>(shard.settings().max_message, core::capsule::max_capsule_value)) {}
+H2Link::H2Link(ServerCore& server, std::uint64_t control_type)
+    : server_(server),
+      control_type_(control_type),
+      reader_(std::max<std::size_t>(server.settings().max_message, core::capsule::max_capsule_value)) {}
 
 H2Link::~H2Link() = default;
 
@@ -38,7 +42,7 @@ void H2Link::send_text(std::string_view json) {
 }
 
 std::unique_ptr<core::Pipe> H2Link::make_pipe() {
-  auto p = std::make_unique<H2Pipe>(shard_.loop(), this, shard_.settings().padding_type);
+  auto p = std::make_unique<H2Pipe>(server_.loop(), this, server_.settings().padding_type);
   pipe_ = p.get();
   return p;
 }
@@ -50,10 +54,10 @@ void H2Link::detach_pipe() {
   }
 }
 
-bool H2Link::streams() const { return shard_.settings().streams.enabled; }
+bool H2Link::streams() const { return server_.settings().streams.enabled; }
 
 bool H2Link::write_app(std::span<const std::uint8_t> bytes) {
-  if (!carrier_usable() || !h2_ || carrier_queued() + h2_->queued() > shard_.settings().max_backpressure) {
+  if (!carrier_usable() || !h2_ || carrier_queued() + h2_->queued() > server_.settings().max_backpressure) {
     return false;
   }
   return h2_->send(bytes);
@@ -71,15 +75,9 @@ bool H2Link::start_h2() {
     }
   };
   relay_ = std::make_unique<StreamRelay>(
-      shard_, [this]() -> Session* { return state == ConnState::tunnel ? session : nullptr; });
-  StreamRelay* r = relay_.get();
-  cb.on_connect = [r](std::int32_t id, std::string_view a) { r->on_connect(id, a); };
-  cb.on_stream_data = [r](std::int32_t id, std::span<const std::uint8_t> d) { r->on_data(id, d); };
-  cb.on_stream_fin = [r](std::int32_t id) { r->on_fin(id); };
-  cb.on_stream_closed = [r](std::int32_t id) { r->on_closed(id); };
-  cb.on_stream_writable = [r](std::int32_t id) { r->on_writable(id); };
+      server_, [this]() -> Session* { return state == ConnState::tunnel ? session : nullptr; });
   core::h2::Http2Settings hs;
-  hs.padding_type = shard_.settings().padding_type;
+  hs.padding_type = server_.settings().padding_type;
   hs.stream_padding = [this](std::size_t index, std::size_t n) -> std::size_t {
     return state == ConnState::tunnel && session != nullptr && session->tunnel
                ? session->tunnel->shaping().stream_padding(index, n)
@@ -90,7 +88,7 @@ bool H2Link::start_h2() {
     return false;
   }
   h2_ = std::move(*s);
-  relay_->bind(std::make_unique<H2Port>(*h2_));
+  relay_->bind(*h2_);
   return true;
 }
 
@@ -119,9 +117,9 @@ void H2Link::on_body(std::span<const std::uint8_t> body) {
   }
   auto st = reader_.feed(body, [this](core::capsule::View v, std::span<const std::uint8_t> raw) -> core::Status {
     if (v.type == control_type_) {
-      shard_.logins().on_text(*this, std::string_view(reinterpret_cast<const char*>(v.value.data()), v.value.size()));
+      server_.logins().on_text(*this, std::string_view(reinterpret_cast<const char*>(v.value.data()), v.value.size()));
     } else {
-      shard_.logins().on_binary(*this, raw);
+      server_.logins().on_binary(*this, raw);
     }
     if (!carrier_usable()) {
       return core::fail(core::Errc::closed);

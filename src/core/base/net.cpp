@@ -49,8 +49,7 @@ std::array<std::uint8_t, 4> Ipv4::bytes() const noexcept {
 
 std::string Ipv4::str() const {
   auto b = bytes();
-  return std::to_string(b[0]) + '.' + std::to_string(b[1]) + '.' + std::to_string(b[2]) + '.' +
-         std::to_string(b[3]);
+  return std::to_string(b[0]) + '.' + std::to_string(b[1]) + '.' + std::to_string(b[2]) + '.' + std::to_string(b[3]);
 }
 
 std::optional<Ipv4Prefix> Ipv4Prefix::parse(std::string_view s) noexcept {

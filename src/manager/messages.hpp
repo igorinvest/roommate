@@ -6,16 +6,19 @@
 #include <string>
 #include <vector>
 
-#include "keys.hpp"
-#include "roommated.hpp"
+#include "manager/keys.hpp"
+#include "manager/roommated.hpp"
 
 // What the manager keeps about servers, what the app asks it and what it answers.
 namespace roommate::manager {
 
 enum class KeySource : std::uint8_t {
   device,  // this device's key (Secure Enclave or Keychain)
-  file,    // an imported key file, kept as a secret named "keyfile:<id>"
+  file,    // an imported key file, kept as a secret
 };
+
+// The name an imported key file is kept under.
+inline std::string key_file_secret(const std::string& key_id) { return "keyfile:" + key_id; }
 
 // How the login runs roommated.
 enum class Access : std::uint8_t {
@@ -25,12 +28,24 @@ enum class Access : std::uint8_t {
 };
 
 enum class ServerState : std::uint8_t {
-  checking, running, stopped, not_set_up, broken, not_installed, needs_sudo, unreachable
+  checking,
+  running,
+  stopped,
+  not_set_up,
+  broken,
+  not_installed,
+  needs_sudo,
+  unreachable
 };
 
 enum class ErrorKind : std::uint8_t {
   // As Fail says.
-  server, not_installed, needs_sudo, limited_key, unreadable, connection,
+  server,
+  not_installed,
+  needs_sudo,
+  limited_key,
+  unreadable,
+  connection,
   request,  // the app asked for something that makes no sense
   key,      // not a private key file
   refused,  // the server did not accept the key
@@ -252,8 +267,8 @@ struct glz::meta<roommate::manager::ServerState> {
 template <>
 struct glz::meta<roommate::manager::ErrorKind> {
   using enum roommate::manager::ErrorKind;
-  static constexpr auto value = enumerate(server, not_installed, needs_sudo, limited_key, unreadable, connection,
-                                          request, key, refused, bad_key);
+  static constexpr auto value =
+      enumerate(server, not_installed, needs_sudo, limited_key, unreadable, connection, request, key, refused, bad_key);
 };
 
 template <>
@@ -262,15 +277,15 @@ struct glz::meta<roommate::manager::AppRequest> {
   static constexpr auto value =
       object("id", &T::id, "do", &T::what, "server", &T::server, "servers", &T::servers, "name", &T::name, "label",
              &T::label, "address", &T::address, "host", &T::host, "port", &T::port, "user", &T::user, "key", &T::key,
-             "pending", &T::pending, "setting", &T::setting, "value", &T::value, "changes", &T::changes, "fingerprint", &T::fingerprint,
-             "to", &T::to, "limited", &T::limited);
+             "pending", &T::pending, "setting", &T::setting, "value", &T::value, "changes", &T::changes, "fingerprint",
+             &T::fingerprint, "to", &T::to, "limited", &T::limited);
 };
 
 template <>
 struct glz::meta<roommate::manager::SettingRow> {
   using T = roommate::manager::SettingRow;
-  static constexpr auto value = object("key", &T::key, "kind", &T::kind, "help", &T::help, "default", &T::fallback,
-                                       "set", &T::set, "text", &T::text, "error", &T::error, "label", &T::label,
-                                       "pane", &T::pane, "explain", &T::explain, "choices", &T::choices, "unit",
-                                       &T::unit, "links", &T::links);
+  static constexpr auto value =
+      object("key", &T::key, "kind", &T::kind, "help", &T::help, "default", &T::fallback, "set", &T::set, "text",
+             &T::text, "error", &T::error, "label", &T::label, "pane", &T::pane, "explain", &T::explain, "choices",
+             &T::choices, "unit", &T::unit, "links", &T::links);
 };

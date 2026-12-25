@@ -15,13 +15,13 @@
 
 #include <toml++/toml.hpp>
 
-#include "edit_lock.hpp"
-#include "exit_codes.hpp"
-#include "json_out.hpp"
-#include "fs.hpp"
-#include "net_client.hpp"
 #include "core/base/ranges.hpp"
 #include "core/base/text.hpp"
+#include "edit_lock.hpp"
+#include "exit_codes.hpp"
+#include "fs.hpp"
+#include "json_out.hpp"
+#include "net_client.hpp"
 
 namespace roommated {
 
@@ -158,7 +158,8 @@ std::vector<roommate::core::Ipv4Prefix> extract_prefixes(std::string_view body) 
   std::size_t i = 0;
   while (i < body.size()) {
     if (!std::isdigit(static_cast<unsigned char>(body[i])) ||
-        (i > 0 && (std::isalnum(static_cast<unsigned char>(body[i - 1])) || body[i - 1] == '.' || body[i - 1] == ':'))) {
+        (i > 0 &&
+         (std::isalnum(static_cast<unsigned char>(body[i - 1])) || body[i - 1] == '.' || body[i - 1] == ':'))) {
       ++i;
       continue;
     }
@@ -167,9 +168,9 @@ std::vector<roommate::core::Ipv4Prefix> extract_prefixes(std::string_view body) 
       ++j;
     }
     const auto token = body.substr(i, j - i);
-    const bool ends_cleanly = j >= body.size() || !(std::isalnum(static_cast<unsigned char>(body[j])) || body[j] == ':');
-    if (ends_cleanly && token.find('/') != std::string_view::npos &&
-        std::count(token.begin(), token.end(), '.') == 3) {
+    const bool ends_cleanly =
+        j >= body.size() || !(std::isalnum(static_cast<unsigned char>(body[j])) || body[j] == ':');
+    if (ends_cleanly && token.find('/') != std::string_view::npos && std::count(token.begin(), token.end(), '.') == 3) {
       if (auto p = roommate::core::Ipv4Prefix::parse(token); p && p->len >= 8) {
         out.push_back(roommate::core::Ipv4Prefix{p->network(), p->len});
       }
@@ -198,7 +199,8 @@ std::vector<roommate::core::Ipv4Prefix> normalize(const std::vector<roommate::co
   return out;
 }
 
-double change_share(const std::vector<roommate::core::Ipv4Prefix>& before, const std::vector<roommate::core::Ipv4Prefix>& after) {
+double change_share(const std::vector<roommate::core::Ipv4Prefix>& before,
+                    const std::vector<roommate::core::Ipv4Prefix>& after) {
   roommate::core::RangeSet a;
   roommate::core::RangeSet b;
   for (const auto& p : before) {
@@ -281,9 +283,9 @@ int catalog_usage() {
   return roommate::app::exit_usage;
 }
 
+using roommate::admin::ApplyState;
 using roommate::admin::CatalogDoc;
 using roommate::admin::RefreshDoc;
-using roommate::admin::ApplyState;
 using roommate::admin::RefreshedDoc;
 using roommate::admin::RefreshResult;
 using roommate::admin::ServiceDoc;
@@ -305,8 +307,9 @@ int catalog_list(const DaemonConfig& cfg, bool as_json) {
   const auto ranges = load_ranges(cfg.ranges).value_or(RangesFile{});
   CatalogDoc doc{catalog->version, {}};
   for (const auto& svc : catalog->services) {
-    ServiceDoc d{svc.id, svc.name, svc.selected, svc.domains, svc.prefixes.size(),
-                 !svc.asns.empty() || !svc.ranges_urls.empty(), 0, 0};
+    ServiceDoc d{
+        svc.id, svc.name, svc.selected, svc.domains, svc.prefixes.size(), !svc.asns.empty() || !svc.ranges_urls.empty(),
+        0,      0};
     if (auto r = ranges.find(svc.id); r != ranges.end()) {
       d.ranges = r->second.prefixes.size();
       d.updated = r->second.updated;
@@ -381,8 +384,7 @@ int catalog_command(const std::filesystem::path& config_path, int argc, char** a
   if (auto r = load_ranges(cfg.ranges); r) {
     previous = std::move(*r);
   } else {
-    std::fprintf(stderr, "warning: %s unreadable, starting over: %s\n", r.error().file.c_str(),
-                 r.error().what.c_str());
+    std::fprintf(stderr, "warning: %s unreadable, starting over: %s\n", r.error().file.c_str(), r.error().what.c_str());
   }
   RangesFile next;
   int problems = 0;
@@ -422,8 +424,7 @@ int catalog_command(const std::filesystem::path& config_path, int argc, char** a
         kept = old->second.prefixes.size();
         std::fprintf(stderr, "warning: %s: %s, keeping the previous %zu ranges\n", svc.id.c_str(), why, kept);
       } else {
-        std::fprintf(stderr, "warning: %s: %s, no previous ranges; only manual prefixes apply\n", svc.id.c_str(),
-                     why);
+        std::fprintf(stderr, "warning: %s: %s, no previous ranges; only manual prefixes apply\n", svc.id.c_str(), why);
       }
       doc.services.push_back({svc.id, result, kept});
     };

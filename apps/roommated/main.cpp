@@ -1,17 +1,17 @@
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
-#include <expected>
-#include <future>
-#include <memory>
-#include <optional>
-#include <mutex>
 #include <csignal>
-#include <cstdlib>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <expected>
 #include <filesystem>
+#include <future>
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -20,28 +20,27 @@
 
 #include "certificate.hpp"
 #include "config.hpp"
-#include "exit_codes.hpp"
-#include "json_out.hpp"
-#include "messages.hpp"
 #include "control.hpp"
+#include "core/base/base64.hpp"
+#include "core/base/text.hpp"
+#include "core/reality/reality.hpp"
 #include "cover_check.hpp"
-#include "log.hpp"
-#include "proc.hpp"
+#include "exit_codes.hpp"
 #include "file_policy.hpp"
-#include "users_auth.hpp"
-#include "users_cli.hpp"
+#include "json_out.hpp"
+#include "log.hpp"
+#include "messages.hpp"
+#include "platform/linux/server_net.hpp"
+#include "proc.hpp"
+#include "ranges.hpp"
+#include "remote.hpp"
 #include "selftest.hpp"
+#include "server/server.hpp"
 #include "setup.hpp"
 #include "status.hpp"
-#include "remote.hpp"
 #include "usage.hpp"
-#include "ranges.hpp"
-#include "core/base/base64.hpp"
-#include "core/reality/reality.hpp"
-#include "core/base/text.hpp"
-#include "platform/linux/server_net.hpp"
-#include "server/fronts/reality_probe.hpp"
-#include "server/server.hpp"
+#include "users_auth.hpp"
+#include "users_cli.hpp"
 
 namespace {
 
@@ -52,9 +51,15 @@ using roommate::app::exit_usage;
 using roommate::app::report;
 
 roommate::log::Level parse_level(const std::string& s) {
-  if (s == "debug") return roommate::log::Level::debug;
-  if (s == "warn") return roommate::log::Level::warn;
-  if (s == "error") return roommate::log::Level::error;
+  if (s == "debug") {
+    return roommate::log::Level::debug;
+  }
+  if (s == "warn") {
+    return roommate::log::Level::warn;
+  }
+  if (s == "error") {
+    return roommate::log::Level::error;
+  }
   return roommate::log::Level::info;
 }
 
@@ -92,16 +97,18 @@ std::int64_t rss_kb() {
 }
 
 int usage() {
-  std::fprintf(stderr, "usage: roommated [-c CONFIG] [--check] [--net-params] [--reality-keygen] [--reality-check HOST[:PORT] [SNI]]\n"
-               "       roommated [-c CONFIG] user list|add|config|link|remove|enable|disable ... [--json]\n"
-               "       roommated [-c CONFIG] config keys|get|set|unset|import-certificate ... [--json]\n"
-               "       roommated [-c CONFIG] certificate\n"
-               "       roommated [-c CONFIG] catalog list|refresh [--accept] [--json]\n"
-               "       roommated [-c CONFIG] status [--json]\n"
-               "       roommated [-c CONFIG] reload\n"
-               "       roommated [-c CONFIG] restart\n"
-               "       roommated [-c CONFIG] setup\n"
-               "       roommated [-c CONFIG] selftest [--domain NAME] [--json]\n");
+  std::fprintf(
+      stderr,
+      "usage: roommated [-c CONFIG] [--check] [--net-params] [--reality-keygen] [--reality-check HOST[:PORT] [SNI]]\n"
+      "       roommated [-c CONFIG] user list|add|config|link|remove|enable|disable ... [--json]\n"
+      "       roommated [-c CONFIG] config keys|get|set|unset|import-certificate ... [--json]\n"
+      "       roommated [-c CONFIG] certificate\n"
+      "       roommated [-c CONFIG] catalog list|refresh [--accept] [--json]\n"
+      "       roommated [-c CONFIG] status [--json]\n"
+      "       roommated [-c CONFIG] reload\n"
+      "       roommated [-c CONFIG] restart\n"
+      "       roommated [-c CONFIG] setup\n"
+      "       roommated [-c CONFIG] selftest [--domain NAME] [--json]\n");
   return exit_usage;
 }
 
@@ -113,8 +120,7 @@ int reload_command(const std::filesystem::path& config_path) {
     return exit_config;
   }
   if (loaded->control.empty()) {
-    std::fprintf(stderr, "error: %s: server.control is empty; use 'systemctl reload roommated'\n",
-                 config_path.c_str());
+    std::fprintf(stderr, "error: %s: server.control is empty; use 'systemctl reload roommated'\n", config_path.c_str());
     return exit_config;
   }
   const auto applied = roommated::apply_change(loaded->control, "all");
@@ -295,8 +301,7 @@ static int run_main(int argc, char** argv) {
   // the user and catalog commands only theirs. Returns the number of sessions closed because
   // their user is gone or disabled, or what went wrong.
   std::mutex reload_mutex;
-  auto reload = [&](bool users_file, bool catalog_files,
-                    bool certificates) -> std::expected<std::size_t, std::string> {
+  auto reload = [&](bool users_file, bool catalog_files, bool certificates) -> std::expected<std::size_t, std::string> {
     std::lock_guard lock(reload_mutex);
     std::string problems;
     std::size_t closed = 0;
@@ -392,8 +397,8 @@ static int run_main(int argc, char** argv) {
         }
         const auto s = (*server)->stats();
         std::lock_guard lock(usage_mutex);
-        return "ok " + roommated::encode_live(roommated::live_status(started_at, usage.file(), *traffic, s.sessions,
-                                                                     s.streams_open));
+        return "ok " + roommated::encode_live(
+                           roommated::live_status(started_at, usage.file(), *traffic, s.sessions, s.streams_open));
       } else if (request == "reload users") {
         r = reload(true, false, false);
       } else if (request == "reload catalog") {
@@ -444,16 +449,16 @@ static int run_main(int argc, char** argv) {
     while (!stats_cv.wait_for(lock, std::chrono::seconds(cfg.stats_interval_s), [&] { return stats_done; })) {
       const auto s = (*server)->stats();
       const roommate::log::LogField fields[] = {
-          {roommate::log::Field::sessions, static_cast<std::int64_t>(s.sessions)},
-          {roommate::log::Field::bytes_in, static_cast<std::int64_t>(s.tun_bytes_in)},
-          {roommate::log::Field::bytes_out, static_cast<std::int64_t>(s.tun_bytes_out)},
-          {roommate::log::Field::dropped, static_cast<std::int64_t>(s.dropped + s.dropped_policy)},
-          {roommate::log::Field::accepted, static_cast<std::int64_t>(s.reality_accepted)},
-          {roommate::log::Field::relayed, static_cast<std::int64_t>(s.reality_relayed)},
-          {roommate::log::Field::rejected, static_cast<std::int64_t>(s.logins_rejected)},
-          {roommate::log::Field::padding, static_cast<std::int64_t>(s.shaping_padding)},
-          {roommate::log::Field::streams, static_cast<std::int64_t>(s.streams)},
-          {roommate::log::Field::streams_refused, static_cast<std::int64_t>(s.streams_refused)},
+          {roommate::log::Field::sessions, s.sessions},
+          {roommate::log::Field::bytes_in, s.tun_bytes_in},
+          {roommate::log::Field::bytes_out, s.tun_bytes_out},
+          {roommate::log::Field::dropped, s.dropped + s.dropped_policy},
+          {roommate::log::Field::accepted, s.reality_accepted},
+          {roommate::log::Field::relayed, s.reality_relayed},
+          {roommate::log::Field::rejected, s.logins_rejected},
+          {roommate::log::Field::padding, s.shaping_padding},
+          {roommate::log::Field::streams, s.streams},
+          {roommate::log::Field::streams_refused, s.streams_refused},
           {roommate::log::Field::memory_kb, rss_kb()},
       };
       sink(roommate::log::Level::info, roommate::log::Event::server_stats, fields);

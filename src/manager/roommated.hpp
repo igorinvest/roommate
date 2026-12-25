@@ -40,7 +40,7 @@ using Got = std::expected<T, ManagerError>;
 ManagerError from_ssh(const SshError& e);
 
 class Roommated {
- public:
+public:
   Roommated(Runner& runner, bool sudo) : runner_(runner), sudo_(sudo) {}
 
   // The login's user id: 0 is root. Answered by `roommated remote` too.
@@ -75,7 +75,7 @@ class Roommated {
   // The command line run for these roommated arguments.
   std::string command(const std::vector<std::string>& args) const;
 
- private:
+private:
   Got<Output> raw(const std::vector<std::string>& args, std::string_view input = {});
   template <typename T>
   Got<T> json(const std::vector<std::string>& args, std::initializer_list<int> ok_codes = {0},

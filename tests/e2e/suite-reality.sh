@@ -9,6 +9,7 @@ WRONG_PUB=$("$ROOMMATED" --reality-keygen | sed -n 's/^public_key = "\(.*\)"$/\1
 
 SHAPING=${SHAPING:-reality}
 EXTRA_TUNNEL_TOML="max_streams = 16
+max_devices = 3
 blocked_ports = [82]"
 FRONT_NGINX=0
 CLIENT_SNI=$COVER
@@ -54,6 +55,15 @@ silent_then_close() {
   [[ $((t1 - t0)) -ge 9 ]] && [[ $(relayed 2) -ge 1 ]]
 }
 
+# The first 20 bytes of a TLS hello, then nothing: the cover site gets them, as after full silence.
+half_hello_then_silence() {
+  local before
+  before=$(relayed 2)
+  ns "$NS_C" bash -c "(printf '\\x16\\x03\\x01\\x02\\x00\\x01\\x00\\x01\\xfc\\x03\\x03ABCDEFGHI'; sleep 13) | timeout 20 nc $SERVER_IP 443" >/dev/null 2>&1 || true
+  echo "before=$before after=$(relayed 2)"
+  [[ $(relayed 2) -gt $before ]]
+}
+
 check mirror.cover_parameters_copied wait_for 50 grep -q 'event=reality_mirrored code=4588' "$STATE_DIR/roommated.log"
 check probe.curl_gets_cover_page cover_page $COVER
 check probe.cover_certificate cover_cert $COVER
@@ -76,9 +86,9 @@ check tunnel.accepted_once bash -c "[[ \$(grep -c 'event=reality_accepted' '$STA
 check tunnel.http_1m fetch_and_hash "$NS_C" http://$INTERNET_IP 1m.bin
 check tunnel.http_32m fetch_and_hash "$NS_C" http://$INTERNET_IP 32m.bin
 check tunnel.upload_8m upload_to 9000 upload
-check tunnel.dns_resolves ns "$NS_C" bash -c "[[ \$(python3 $HERE/helpers.py resolve site.test) == $INTERNET_IP ]]"
+check tunnel.dns_resolves ns "$NS_C" bash -c "[[ \$($NET_HELPER resolve site.test) == $INTERNET_IP ]]"
 check tunnel.icmp ns "$NS_C" ping -c3 -i0.2 -W2 $INTERNET_IP
-check tunnel.udp_echo ns "$NS_C" python3 "$HERE/helpers.py" udp-probe $INTERNET_IP 7 200 512
+check tunnel.udp_echo ns "$NS_C" "$NET_HELPER" udp-probe $INTERNET_IP 7 200 512
 
 carried_by_tcp() {
   local cap=$STATE_DIR/carrier.pcap
@@ -104,7 +114,7 @@ inner_https() {
     ns "$NS_C" curl -fsS --max-time 5 --cacert "$PKI/ca.crt" --resolve "$COVER:443:$COVER_IP" "https://$COVER/" >/dev/null || return 1
   done
   wait $dump 2>/dev/null || true
-  python3 "$HERE/helpers.py" mid-records "$cap" 443 300 999
+  "$NET_HELPER" mid-records "$cap" 443 300 999
 }
 if [[ $SHAPING == reality ]]; then
   check shaping.inner_tls_handshake_sizes_hidden inner_https
@@ -117,7 +127,7 @@ check tunnel.no_vpn_sni_on_wire expect_fail bash -c "tcpdump -n -r '$STATE_DIR/h
 
 same_flight() {
   local sizes cover ours
-  sizes=$(python3 "$HERE/helpers.py" flight-sizes "$STATE_DIR/hello.pcap" 443)
+  sizes=$("$NET_HELPER" flight-sizes "$STATE_DIR/hello.pcap" 443)
   echo "$sizes"
   cover=$(head -1 <<<"$sizes" | cut -d' ' -f2)
   ours=$(tail -1 <<<"$sizes" | cut -d' ' -f2)
@@ -125,12 +135,13 @@ same_flight() {
   [[ $cover -gt 0 && $ours -gt 0 && $diff -le 100 ]]
 }
 check mirror.first_flight_size_matches_cover same_flight
-check fingerprint.wire_ja4_matches_chrome python3 "$HERE/helpers.py" same-ja4 "$STATE_DIR/hello.pcap" 443 "$HERE/../data/chrome-159-hello.bin"
-check replay.hello_relayed_to_cover ns "$NS_C" python3 "$HERE/helpers.py" replay-hello "$STATE_DIR/hello.pcap" $SERVER_IP 443
+check fingerprint.wire_ja4_matches_chrome "$NET_HELPER" same-ja4 "$STATE_DIR/hello.pcap" 443 "$HERE/../data/chrome-159-hello.bin"
+check replay.hello_relayed_to_cover ns "$NS_C" "$NET_HELPER" replay-hello "$STATE_DIR/hello.pcap" $SERVER_IP 443
 logged() { [[ $(relayed "$1") -ge 1 ]]; }
 check replay.logged_as_replay logged 8
 
 check probe.silent_connection_relayed_after_timeout silent_then_close
+check probe.half_hello_relayed half_hello_then_silence
 
 wrong_key() {
   local cfg=$STATE_DIR/roommate-wrong.toml
@@ -351,6 +362,32 @@ held() {
   grep -q '^ok 16 refused 4$' <<<"$out"
 }
 check streams.max_streams_enforced held
+# max_devices = 3, one of them the client. Devices that went away do not count, connected ones are never
+# pushed out, and other users are not affected.
+device_limit() {
+  local i a b cfg=$STATE_DIR/dl.toml rc=0
+  for i in $(seq 6); do sprobe stay 0 | grep -q '^connected$' || { echo "login $i refused"; return 1; }; done
+  sprobe stay 6 >"$STATE_DIR/stay-a" & a=$!
+  sprobe stay 6 >"$STATE_DIR/stay-b" & b=$!
+  wait_for 20 bash -c "grep -q connected '$STATE_DIR/stay-a' && grep -q connected '$STATE_DIR/stay-b'" || rc=1
+  sprobe stay 0 >"$STATE_DIR/stay-c"
+  echo "one more: exit=$? $(tr '\n' ' ' <"$STATE_DIR/stay-c")"
+  grep -q '^error 6$' "$STATE_DIR/stay-c" || rc=1
+  "$ROOMMATED" -c "$STATE_DIR/roommated.toml" user add dl --server $SERVER_IP >"$cfg" || rc=1
+  TOKEN=$(sed -n 's/^token = "\(.*\)"$/\1/p' "$cfg") SECRET=$(sed -n 's/^secret = "\(.*\)"$/\1/p' "$cfg") \
+    sprobe stay 0 | grep -q '^connected$' || { echo "another user refused"; rc=1; }
+  # The refused user's own app says why, in words.
+  write_client_config "$cfg" "$SECRET"
+  sed -i 's/^max_reconnects = .*/max_reconnects = 0/; s/"roommate0"/"roommate9"/; s#^state_file = .*#state_file = "'"$STATE_DIR"'/dl.state"#' "$cfg"
+  ns "$NS_C" timeout 5 "$ROOMMATE" services -c "$cfg" >"$STATE_DIR/dl.log" 2>&1
+  grep 'as many devices as the server allows' "$STATE_DIR/dl.log" || { cat "$STATE_DIR/dl.log"; rc=1; }
+  "$ROOMMATED" -c "$STATE_DIR/roommated.toml" user remove dl
+  wait $a || { echo "a was cut off"; rc=1; }
+  wait $b || { echo "b was cut off"; rc=1; }
+  grep -q 'event=device_limit name=e2e' "$STATE_DIR/roommated.log" || rc=1
+  sprobe stay 0 | grep -q '^connected$' && fetch_and_hash "$NS_C" http://$INTERNET_IP 1m.bin && return $rc
+}
+check users.device_limit device_limit
 check streams.refusals_logged_by_code_only bash -c "grep 'event=stream_refused' '$STATE_DIR/roommated.log' | grep -q 'reason=' &&
   ! grep -qE '10\.1\.2\.3|172\.16\.0\.1|192\.168\.1\.1|169\.254\.169\.254|$INTERNET_IP:' '$STATE_DIR/roommated.log'"
 check streams.counted_in_stats wait_for 50 grep -qE 'streams=[1-9][0-9]* streams_refused=[1-9]' "$STATE_DIR/roommated.log"
@@ -366,7 +403,7 @@ wait_for 100 expect_fail kill -0 "$ROOMMATE_PID"
 EXTRA_CLIENT_TOML="${EXTRA_CLIENT_TOML:-}
 data_path = \"stream\""
 start_client
-start_bg upload-sink-2 "$NS_N" python3 "$HERE/helpers.py" upload-sink $INTERNET_IP 9001 "$STATE_DIR/upload2.sha"
+start_bg upload-sink-2 "$NS_N" "$NET_HELPER" upload-sink $INTERNET_IP 9001 "$STATE_DIR/upload2.sha"
 check sdp.tunnel_up wait_for 100 tunnel_up
 check sdp.http_1m_over_a_stream via_streams
 check sdp.http_32m fetch_and_hash "$NS_C" http://$INTERNET_IP 32m.bin
@@ -380,8 +417,8 @@ fi
 check sdp.closed_port_refused refused_fast $INTERNET_IP 81
 check sdp.blocked_port_refused refused_fast $INTERNET_IP 82
 check sdp.private_address_refused refused_fast 10.1.2.3 80
-check sdp.dns_still_packets ns "$NS_C" bash -c "[[ \$(python3 $HERE/helpers.py resolve site.test) == $INTERNET_IP ]]"
-check sdp.udp_still_packets ns "$NS_C" python3 "$HERE/helpers.py" udp-probe $INTERNET_IP 7 200 512
+check sdp.dns_still_packets ns "$NS_C" bash -c "[[ \$($NET_HELPER resolve site.test) == $INTERNET_IP ]]"
+check sdp.udp_still_packets ns "$NS_C" "$NET_HELPER" udp-probe $INTERNET_IP 7 200 512
 check sdp.icmp_still_packets ns "$NS_C" ping -c3 -i0.2 -W2 $INTERNET_IP
 check sdp.stream_speed_under_2pct_loss speed_under_loss stream
 faster_than_packets() {
@@ -416,26 +453,33 @@ check sdp.still_up_after_all fetch_and_hash "$NS_C" http://$INTERNET_IP 1m.bin
 check privacy.no_names_in_server_log expect_fail grep -qiE "$COVER|site.test" "$STATE_DIR/roommated.log"
 # The suite's user has moved well over 1 MB both ways by now (downloads, uploads, streams).
 e2e_status() {
-  "$ROOMMATED" -c "$STATE_DIR/roommated.toml" status --json | python3 -c '
-import json, sys
-d = json.load(sys.stdin)
-u = [x for x in d["users"] if x["name"] == "e2e"][0]
-print(d["running"], d["sessions"], u)
-ok = d["running"] and d["configured"] and d["reality"]["port"] == 443 and u["connected"] >= 1
-ok = ok and u["month"]["down"] > 1000000 and u["month"]["up"] > 1000000 and u["total"]["down"] >= u["month"]["down"]
-open(sys.argv[1], "w").write(str(u["total"]["down"]))
-sys.exit(0 if ok else 1)' "$STATE_DIR/e2e-down"
+  "$ROOMMATED" -c "$STATE_DIR/roommated.toml" status --json >"$STATE_DIR/status.json" || return 1
+  cat "$STATE_DIR/status.json"
+  jq -e '.users[] | select(.name == "e2e") | .total.down' "$STATE_DIR/status.json" >"$STATE_DIR/e2e-down" || return 1
+  jq -e '.running and .configured and .reality.port == 443 and (.users[] | select(.name == "e2e") |
+    .connected >= 1 and .month.down > 1000000 and .month.up > 1000000 and .total.down >= .month.down)' "$STATE_DIR/status.json"
 }
 check roommated.status_shows_user_traffic e2e_status
 check roommated.status_text_for_people bash -c "\"$ROOMMATED\" -c \"$STATE_DIR/roommated.toml\" status | grep -E '^  e2e +enabled +connected +this month: .* MB up, .* MB down'"
 # Last, because it ends the suite's own tunnel: disabling a connected user closes their session at
 # once, and their client cannot log in again.
 revoke_connected() {
-  local pid out
+  local pid out before after rate downloads
   pid=$(cat "$STATE_DIR/roommate.pid")
+  # A download and a UDP flow are running, and both must stop on the server at once.
+  ns "$NS_C" curl -s -o /dev/null --max-time 60 --limit-rate 2M http://$INTERNET_IP/32m.bin &
+  ns "$NS_C" "$NET_HELPER" udp-probe $INTERNET_IP 7 1000000 512 >/dev/null 2>&1 &
+  sleep 2
+  net_bytes() { ns "$NS_S" cat /sys/class/net/n0/statistics/rx_bytes /sys/class/net/n0/statistics/tx_bytes | awk "{ s += \$1 } END { print s }"; }
+  downloads() { ns "$NS_S" ss -Htn state established dst $INTERNET_IP dport = :80 | wc -l; }
+  before=$(net_bytes); sleep 1; rate=$(($(net_bytes) - before)); downloads=$(downloads)
   out=$("$ROOMMATED" -c "$STATE_DIR/roommated.toml" user disable e2e 2>&1) || { echo "$out"; return 1; }
   echo "$out"
   grep -qE 'user e2e disabled; applied, [1-9][0-9]* sessions? closed' <<<"$out" || return 1
+  sleep 0.5
+  before=$(net_bytes); sleep 1; after=$(($(net_bytes) - before))
+  echo "bytes in a second: $rate before, $after after; downloads: $downloads before, $(downloads) after"
+  [[ $rate -gt 1000000 && $downloads -ge 1 && $after -lt 20000 && $(downloads) -eq 0 ]] || return 1
   wait_for 150 bash -c "! kill -0 $pid" || { echo "client still running"; return 1; }
   grep -q 'event=session_revoked name=e2e' "$STATE_DIR/roommated.log" && grep -qi 'rejected' "$STATE_DIR/roommate.log"
 }
@@ -452,11 +496,8 @@ usage_kept() {
   "$ROOMMATED" -c "$STATE_DIR/roommated.toml" status --json | grep -q '"running":false' || return 1
   start_bg roommated "$NS_S" "$ROOMMATED" -c "$STATE_DIR/roommated.toml"
   wait_for 50 test -S "$STATE_DIR/control.sock" || return 1
-  after=$("$ROOMMATED" -c "$STATE_DIR/roommated.toml" status --json | python3 -c '
-import json, sys
-d = json.load(sys.stdin)
-assert d["running"], d
-print([x for x in d["users"] if x["name"] == "e2e"][0]["total"]["down"])') || return 1
+  after=$("$ROOMMATED" -c "$STATE_DIR/roommated.toml" status --json |
+    jq -e 'select(.running) | .users[] | select(.name == "e2e") | .total.down') || return 1
   echo "before=$before after=$after"
   [[ $after -ge $before ]]
 }

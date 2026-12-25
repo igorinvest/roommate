@@ -5,14 +5,14 @@
 #include <unordered_map>
 
 #include <arpa/inet.h>
-#include <netinet/in.h>
 
-#include "server/stream_relay.hpp"
-#include "core/wire/auth.hpp"
 #include "core/base/base64.hpp"
 #include "core/base/crypto.hpp"
-#include "server/fronts/quic_token.hpp"
 #include "core/io/udp.hpp"
+#include "core/wire/auth.hpp"
+#include "server/fronts/quic_token.hpp"
+#include "server/server_core.hpp"
+#include "server/stream_relay.hpp"
 
 namespace roommate::server {
 
@@ -28,14 +28,6 @@ std::uint64_t unix_now() {
       std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count());
 }
 
-core::Address to_address(const core::Endpoint& e) {
-  sockaddr_in sa{};
-  sa.sin_family = AF_INET;
-  sa.sin_port = htons(e.port);
-  sa.sin_addr.s_addr = htonl(e.addr.value);
-  return core::Address::from(reinterpret_cast<const sockaddr*>(&sa), sizeof(sa));
-}
-
 }
 
 struct QuicFront::Impl {
@@ -47,7 +39,7 @@ struct QuicFront::Impl {
     std::unique_ptr<StreamRelay> relay;
   };
 
-  Shard& shard;
+  ServerCore& server;
   QuicSettings settings;
   std::shared_ptr<quic::TlsContext> tls;
   std::unique_ptr<core::UdpSocket> sock;
@@ -57,7 +49,7 @@ struct QuicFront::Impl {
   std::unordered_map<quic::Conn*, Entry> conns;
   std::unordered_map<std::string, quic::Conn*> by_cid;
 
-  Impl(Shard& s, QuicSettings st) : shard(s), settings(std::move(st)) {}
+  Impl(ServerCore& s, QuicSettings st) : server(s), settings(std::move(st)) {}
 
   ~Impl() {
     for (auto& [c, e] : conns) {
@@ -80,7 +72,7 @@ struct QuicFront::Impl {
       s->tunnel->set_pipe(s->ws_pipe.get());
       s->quic_pipe.reset();
       if (notify) {
-        shard.transport_event(*s, core::transport::TransportEvent::quic_lost);
+        server.transports().on_event(*s, core::transport::TransportEvent::quic_lost);
       }
     }
   }
@@ -88,7 +80,7 @@ struct QuicFront::Impl {
   void on_recv(std::span<const std::uint8_t> pkt, const core::Address& from) {
     auto dcid = quic::packet_dcid(pkt);
     if (!dcid) {
-      shard.counters().quic_ignored.fetch_add(1, std::memory_order_relaxed);
+      server.counters().quic_ignored.add();
       return;
     }
     if (auto it = by_cid.find(*dcid); it != by_cid.end()) {
@@ -97,14 +89,13 @@ struct QuicFront::Impl {
     }
     auto init = quic::parse_initial(pkt);
     if (!init || init->token.empty()) {
-      shard.counters().quic_ignored.fetch_add(1, std::memory_order_relaxed);
+      server.counters().quic_ignored.add();
       return;
     }
     auto claims = quic_token::verify(token_key, init->token, unix_now(), replay);
-    if (!claims || claims->shard != 0 || shard.find_session(claims->session) == nullptr) {
-      shard.counters().quic_ignored.fetch_add(1, std::memory_order_relaxed);
-      shard.log(Level::debug, Event::quic_rejected,
-                {{Field::code, static_cast<std::int64_t>(claims ? core::Errc::rejected : claims.error())}});
+    if (!claims || server.sessions().find(claims->session) == nullptr) {
+      server.counters().quic_ignored.add();
+      server.log(Level::debug, Event::quic_rejected, {{Field::code, claims ? core::Errc::rejected : claims.error()}});
       return;
     }
     accept(pkt, from, claims->session);
@@ -128,35 +119,6 @@ struct QuicFront::Impl {
     cb.on_cid_new = [this, slot](const std::string& k) { by_cid[k] = *slot; };
     cb.on_cid_retired = [this](const std::string& k) { by_cid.erase(k); };
     cb.on_closed = [this, slot](core::Errc) { on_closed(*slot); };
-    auto relay_of = [this, slot]() -> StreamRelay* {
-      auto* e = entry(*slot);
-      return e == nullptr ? nullptr : e->relay.get();
-    };
-    cb.on_connect = [relay_of](std::int64_t id, std::string_view a) {
-      if (auto* r = relay_of()) {
-        r->on_connect(id, a);
-      }
-    };
-    cb.on_stream_data = [relay_of](std::int64_t id, std::span<const std::uint8_t> d) {
-      if (auto* r = relay_of()) {
-        r->on_data(id, d);
-      }
-    };
-    cb.on_stream_fin = [relay_of](std::int64_t id) {
-      if (auto* r = relay_of()) {
-        r->on_fin(id);
-      }
-    };
-    cb.on_stream_closed = [relay_of](std::int64_t id) {
-      if (auto* r = relay_of()) {
-        r->on_closed(id);
-      }
-    };
-    cb.on_stream_writable = [relay_of](std::int64_t id) {
-      if (auto* r = relay_of()) {
-        r->on_writable(id);
-      }
-    };
 
     quic::Conn::ServerConfig cfg;
     cfg.local = sock->local();
@@ -166,24 +128,24 @@ struct QuicFront::Impl {
     cfg.idle_timeout = std::chrono::seconds(settings.idle_timeout_s);
     Entry e;
     e.session = sid;
-    auto c = quic::Conn::server(shard.loop(), tls, cfg, std::move(cb));
+    auto c = quic::Conn::server(server.loop(), tls, cfg, std::move(cb));
     if (!c) {
-      shard.counters().quic_ignored.fetch_add(1, std::memory_order_relaxed);
+      server.counters().quic_ignored.add();
       return;
     }
     quic::Conn* raw = c->get();
     *slot = raw;
     e.conn = std::move(*c);
-    e.relay = std::make_unique<StreamRelay>(shard, [this, raw]() -> Session* {
+    e.relay = std::make_unique<StreamRelay>(server, [this, raw]() -> Session* {
       auto* en = entry(raw);
       return en == nullptr ? nullptr : en->bound;
     });
-    e.relay->bind(std::make_unique<QuicPort>(*raw));
+    e.relay->bind(*raw);
     for (const auto& k : raw->cids()) {
       by_cid[k] = raw;
     }
     conns.emplace(raw, std::move(e));
-    shard.counters().quic_opened.fetch_add(1, std::memory_order_relaxed);
+    server.counters().quic_opened.add();
   }
 
   Entry* entry(quic::Conn* c) {
@@ -196,16 +158,17 @@ struct QuicFront::Impl {
     if (e == nullptr || r.path != quic::connect_ip_path) {
       return false;
     }
-    Session* s = shard.find_session(e->session);
+    Session* s = server.sessions().find(e->session);
     auto raw = core::base64::decode(r.session);
     if (s == nullptr || !raw || raw->size() != core::auth::session_id_size + 32) {
-      shard.log(Level::info, Event::quic_rejected, {{Field::reason, std::int64_t{1}}});
+      server.log(Level::info, Event::quic_rejected, {{Field::reason, 1}});
       return false;
     }
     const auto id = std::span<const std::uint8_t>(*raw).first(core::auth::session_id_size);
     const auto proof = std::span<const std::uint8_t>(*raw).subspan(core::auth::session_id_size);
-    if (!core::crypto::equal(id, s->id) || !core::crypto::equal(core::auth::quic_session_proof(s->secret, s->id), proof)) {
-      shard.log(Level::info, Event::quic_rejected, {{Field::reason, std::int64_t{2}}});
+    if (!core::crypto::equal(id, s->id) ||
+        !core::crypto::equal(core::auth::quic_session_proof(s->secret, s->id), proof)) {
+      server.log(Level::info, Event::quic_rejected, {{Field::reason, 2}});
       return false;
     }
     if (s->quic != nullptr && s->quic != c) {
@@ -220,8 +183,8 @@ struct QuicFront::Impl {
     s->tunnel->set_pipe(s->quic_pipe.get());
     const core::capsule::AssignedAddress addr{0, core::capsule::IpAddress::v4(s->ip), 32};
     s->tunnel->send_address_assign(std::span(&addr, 1));
-    s->tunnel->send_routes(shard.routes_for(*s));
-    shard.transport_event(*s, core::transport::TransportEvent::quic_up);
+    s->tunnel->send_routes(server.routing().routes(s->selection));
+    server.transports().on_event(*s, core::transport::TransportEvent::quic_up);
     return true;
   }
 
@@ -236,8 +199,8 @@ struct QuicFront::Impl {
   }
 };
 
-QuicFront::QuicFront(Shard& shard, QuicSettings settings)
-    : impl_(std::make_unique<Impl>(shard, std::move(settings))) {}
+QuicFront::QuicFront(ServerCore& server, QuicSettings settings)
+    : impl_(std::make_unique<Impl>(server, std::move(settings))) {}
 
 QuicFront::~QuicFront() = default;
 
@@ -248,10 +211,9 @@ core::Status QuicFront::listen() {
   }
   impl_->tls = std::move(*tls);
   Impl* impl = impl_.get();
-  auto s = core::UdpSocket::bind(impl->shard.loop(), to_address(impl->settings.listen),
-                                 [impl](std::span<const std::uint8_t> pkt, const core::Address& from) {
-                                   impl->on_recv(pkt, from);
-                                 });
+  auto s = core::UdpSocket::bind(
+      impl->server.loop(), core::Address::from(impl->settings.listen),
+      [impl](std::span<const std::uint8_t> pkt, const core::Address& from) { impl->on_recv(pkt, from); });
   if (!s) {
     return core::fail(s.error());
   }
@@ -281,9 +243,9 @@ std::optional<core::proto::UdpOffer> QuicFront::offer(const Session& s) {
     }
   }
   o.token_expiry = unix_now() + impl_->settings.token_lifetime_s;
-  o.streams = impl_->shard.settings().streams.enabled;
+  o.streams = impl_->server.settings().streams.enabled;
   o.pin = impl_->settings.pin;
-  o.quic_token = core::base64::encode(quic_token::mint(impl_->token_key, 0, s.id, o.token_expiry), true);
+  o.quic_token = core::base64::encode(quic_token::mint(impl_->token_key, s.id, o.token_expiry), true);
   return o;
 }
 
@@ -299,7 +261,5 @@ void QuicFront::detach(Session& s) {
     e->conn->close();
   }
 }
-
-
 
 }

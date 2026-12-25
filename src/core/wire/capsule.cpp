@@ -178,8 +178,10 @@ Result<std::vector<IpRange>> decode_route_advertisement(std::span<const std::uin
     if (!out.empty()) {
       const auto& prev = out.back();
       if (prev.start.version > *ver ||
-          (prev.start.version == *ver && (prev.protocol > *proto || (prev.protocol == *proto && !(prev.end < *start)))))
+          (prev.start.version == *ver &&
+           (prev.protocol > *proto || (prev.protocol == *proto && !(prev.end < *start))))) {
         return fail(Errc::malformed);
+      }
     }
     out.push_back(IpRange{*start, *end, *proto});
   }

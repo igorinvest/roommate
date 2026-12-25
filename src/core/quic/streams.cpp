@@ -2,6 +2,7 @@
 // bidirectional QUIC stream per TCP flow. Mirrors core_h2: callbacks from ngtcp2/nghttp3 only record
 // events; deliver() hands them to the owner once the library has returned.
 
+#include "callbacks.hpp"
 #include "conn_impl.hpp"
 
 #include <string>
@@ -49,8 +50,8 @@ void Conn::Impl::on_headers_done(std::int64_t sid) {
     on_end_headers();
     return;
   }
-  if (r.method == "CONNECT" && r.protocol.empty() && !r.authority.empty() && tunnel && cb.on_connect) {
-    tcp[sid];
+  if (r.method == "CONNECT" && r.protocol.empty() && !r.authority.empty() && tunnel && handlers.on_connect) {
+    add_tcp(sid);
     StreamEvent e(StreamEvent::Kind::connect, sid);
     e.authority = std::move(r.authority);
     events.push_back(std::move(e));
@@ -65,10 +66,17 @@ void Conn::Impl::on_tcp_data(std::int64_t sid, std::span<const std::uint8_t> dat
     consume(sid, data.size());
     return;
   }
-  it->second.unconsumed += data.size();
+  it->second.window.received(data.size(), std::chrono::steady_clock::now());
+  ngtcp2_conn_extend_max_offset(conn, unread.received(data.size(), receive_limits.total));
   StreamEvent e(StreamEvent::Kind::data, sid);
   e.data.assign(data.begin(), data.end());
   events.push_back(std::move(e));
+}
+
+void Conn::Impl::on_h3_end(std::int64_t sid) {
+  if (auto it = tcp.find(sid); it != tcp.end() && !it->second.refused) {
+    events.emplace_back(StreamEvent::Kind::fin, sid);
+  }
 }
 
 void Conn::Impl::on_tcp_acked(std::int64_t sid, std::uint64_t n) {
@@ -82,8 +90,6 @@ void Conn::Impl::on_tcp_acked(std::int64_t sid, std::uint64_t n) {
     const std::size_t rem = st.tx.front().size() - st.tx_front_acked;
     const std::size_t take = std::min(left, rem);
     left -= take;
-    st.tx_bytes -= take;
-    tcp_queued -= take;
     if (take < rem) {
       st.tx_front_acked += take;
       break;
@@ -94,10 +100,6 @@ void Conn::Impl::on_tcp_acked(std::int64_t sid, std::uint64_t n) {
       --st.tx_unsent;
     }
   }
-  if (st.blocked && st.tx_bytes < stream_queued_limit && tcp_queued < streams_queued_limit) {
-    st.blocked = false;
-    events.emplace_back(StreamEvent::Kind::writable, sid);
-  }
 }
 
 void Conn::Impl::on_tcp_closed(std::int64_t sid) {
@@ -105,10 +107,8 @@ void Conn::Impl::on_tcp_closed(std::int64_t sid) {
   if (it == tcp.end()) {
     return;
   }
-  // Bytes the owner never took give their connection credit back.
-  if (it->second.unconsumed > 0) {
-    ngtcp2_conn_extend_max_offset(conn, it->second.unconsumed);
-  }
+  // Bytes the owner never took no longer count.
+  ngtcp2_conn_extend_max_offset(conn, unread.taken(it->second.window.unread(), receive_limits.total));
   tcp_queued -= it->second.tx_bytes;
   const bool tell = !it->second.refused || !is_server;
   tcp.erase(it);
@@ -129,7 +129,13 @@ nghttp3_ssize Conn::Impl::read_tcp(std::int64_t sid, nghttp3_vec* vec, std::size
     auto& c = st.tx[st.tx_unsent++];
     vec[n].base = c.data();
     vec[n].len = c.size();
+    st.tx_bytes -= c.size();
+    tcp_queued -= c.size();
     ++n;
+  }
+  if (st.blocked && st.tx_bytes < queue_limit(st)) {
+    st.blocked = false;
+    events.emplace_back(StreamEvent::Kind::writable, sid);
   }
   if (st.fin_queued && st.tx_unsent == st.tx.size()) {
     *pflags |= NGHTTP3_DATA_FLAG_EOF;
@@ -146,56 +152,58 @@ bool Conn::Impl::deliver() {
     return true;
   }
   delivering = true;
-  auto keep = alive;
+  const auto alive = lifetime.watch();
   while (!events.empty()) {
     auto batch = std::move(events);
     events.clear();
     for (auto& e : batch) {
-      if (!*keep) {
+      if (!alive) {
         return false;
       }
       switch (e.kind) {
         case StreamEvent::Kind::connect:
-          if (auto f = cb.on_connect) {
+          if (auto f = handlers.on_connect) {
             f(e.id, e.authority);
           }
           break;
         case StreamEvent::Kind::response:
-          if (auto f = cb.on_connect_response) {
+          if (auto f = handlers.on_response) {
             f(e.id, e.status);
           }
           break;
         case StreamEvent::Kind::data:
-          if (auto f = cb.on_stream_data) {
+          if (auto f = handlers.on_data) {
             f(e.id, e.data);
           }
           break;
         case StreamEvent::Kind::fin:
-          if (auto f = cb.on_stream_fin) {
+          if (auto f = handlers.on_fin) {
             f(e.id);
           }
           break;
         case StreamEvent::Kind::closed:
-          if (auto f = cb.on_stream_closed) {
+          if (auto f = handlers.on_closed) {
             f(e.id);
           }
           break;
         case StreamEvent::Kind::writable:
-          if (auto f = cb.on_stream_writable) {
+          if (auto f = handlers.on_writable) {
             f(e.id);
           }
           break;
       }
     }
   }
-  if (!*keep) {
+  if (!alive) {
     return false;
   }
   delivering = false;
   return true;
 }
 
-Result<std::int64_t> Conn::open_stream(std::string_view authority) {
+void Conn::set_handlers(StreamHandlers handlers) { impl_->handlers = std::move(handlers); }
+
+Result<StreamId> Conn::open(std::string_view authority) {
   auto& s = *impl_;
   if (s.is_server || s.closed || s.h3 == nullptr || !s.tunnel || authority.empty()) {
     return fail(Errc::closed);
@@ -205,8 +213,8 @@ Result<std::int64_t> Conn::open_stream(std::string_view authority) {
     return fail(Errc::rejected);
   }
   const std::array<nghttp3_nv, 2> nva = {make_nv(":method", "CONNECT"), make_nv(":authority", authority)};
-  nghttp3_data_reader dr{Impl::h3_read_data};
-  s.tcp[sid];
+  const nghttp3_data_reader dr = body_reader();
+  s.add_tcp(sid);
   if (nghttp3_conn_submit_request(s.h3, sid, nva.data(), nva.size(), &dr, nullptr) != 0) {
     s.tcp.erase(sid);
     ngtcp2_conn_shutdown_stream(s.conn, 0, sid, NGHTTP3_H3_INTERNAL_ERROR);
@@ -218,16 +226,16 @@ Result<std::int64_t> Conn::open_stream(std::string_view authority) {
   return sid;
 }
 
-void Conn::accept(std::int64_t id) {
+void Conn::accept(StreamId id) {
   auto& s = *impl_;
   auto it = s.tcp.find(id);
   if (!s.is_server || s.closed || it == s.tcp.end() || it->second.open || it->second.refused) {
     return;
   }
   const std::array<nghttp3_nv, 1> nva = {make_nv(":status", "200")};
-  nghttp3_data_reader dr{Impl::h3_read_data};
+  const nghttp3_data_reader dr = body_reader();
   if (nghttp3_conn_submit_response(s.h3, id, nva.data(), nva.size(), &dr) != 0) {
-    stream_reset(id);
+    reset(id);
     return;
   }
   it->second.open = true;
@@ -236,7 +244,7 @@ void Conn::accept(std::int64_t id) {
   }
 }
 
-void Conn::refuse(std::int64_t id, int status) {
+void Conn::refuse(StreamId id, int status) {
   auto& s = *impl_;
   auto it = s.tcp.find(id);
   if (!s.is_server || s.closed || it == s.tcp.end() || it->second.open || it->second.refused) {
@@ -253,7 +261,7 @@ void Conn::refuse(std::int64_t id, int status) {
   }
 }
 
-bool Conn::stream_write(std::int64_t id, std::span<const std::uint8_t> data) {
+bool Conn::write(StreamId id, std::span<const std::uint8_t> data) {
   auto& s = *impl_;
   auto it = s.tcp.find(id);
   if (s.closed || it == s.tcp.end() || it->second.refused || it->second.fin_queued) {
@@ -269,14 +277,14 @@ bool Conn::stream_write(std::int64_t id, std::span<const std::uint8_t> data) {
       s.write();
     }
   }
-  if (st.tx_bytes >= stream_queued_limit || s.tcp_queued >= streams_queued_limit) {
+  if (st.tx_bytes >= s.queue_limit(st)) {
     st.blocked = true;
     return false;
   }
   return true;
 }
 
-void Conn::stream_finish(std::int64_t id) {
+void Conn::finish(StreamId id) {
   auto& s = *impl_;
   auto it = s.tcp.find(id);
   if (s.closed || it == s.tcp.end() || it->second.fin_queued) {
@@ -289,7 +297,7 @@ void Conn::stream_finish(std::int64_t id) {
   }
 }
 
-void Conn::stream_reset(std::int64_t id) {
+void Conn::reset(StreamId id) {
   auto& s = *impl_;
   if (s.closed || !s.tcp.contains(id)) {
     return;
@@ -300,15 +308,17 @@ void Conn::stream_reset(std::int64_t id) {
   }
 }
 
-void Conn::stream_consumed(std::int64_t id, std::size_t n) {
+void Conn::consumed(StreamId id, std::size_t n) {
   auto& s = *impl_;
   auto it = s.tcp.find(id);
   if (s.closed || it == s.tcp.end() || n == 0) {
     return;
   }
-  n = std::min(n, it->second.unconsumed);
-  it->second.unconsumed -= n;
-  s.consume(id, n);
+  n = std::min(n, it->second.window.unread());
+  const auto now = std::chrono::steady_clock::now();
+  const auto more = it->second.window.taken(n, now, receive_limits, [&] { return s.held(id, now); });
+  ngtcp2_conn_extend_max_stream_offset(s.conn, id, more);
+  ngtcp2_conn_extend_max_offset(s.conn, s.unread.taken(n, receive_limits.total));
   if (!s.in_read) {
     s.write();
   }

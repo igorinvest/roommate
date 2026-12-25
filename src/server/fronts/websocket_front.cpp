@@ -3,9 +3,9 @@
 #include <cstring>
 #include <map>
 #include <memory>
-#include <vector>
 #include <set>
 #include <string>
+#include <vector>
 
 #include <App.h>
 #include <openssl/ssl.h>
@@ -17,6 +17,8 @@
 #include <unistd.h>
 
 #include "server/fronts/h2_link.hpp"
+#include "server/server_core.hpp"
+#include "server/sessions/logins.hpp"
 
 namespace roommate::server {
 
@@ -41,7 +43,7 @@ constexpr std::size_t message_chunk = 64 * 1024;
 template <bool SSL>
 class WsLink final : public H2Link {
 public:
-  WsLink(Shard& shard, Ws<SSL>* ws) : H2Link(shard, core::capsule::default_control_type), ws_(ws) {}
+  WsLink(ServerCore& server, Ws<SSL>* ws) : H2Link(server, core::capsule::default_control_type), ws_(ws) {}
 
   void end() override {
     if (ws_ != nullptr) {
@@ -68,8 +70,7 @@ public:
     if (failing_) {
       return false;
     }
-    if (op != uWS::OpCode::BINARY ||
-        !feed(std::span(reinterpret_cast<const std::uint8_t*>(msg.data()), msg.size()))) {
+    if (op != uWS::OpCode::BINARY || !feed(std::span(reinterpret_cast<const std::uint8_t*>(msg.data()), msg.size()))) {
       fail_now();
       return false;
     }
@@ -139,7 +140,7 @@ int select_http1(SSL*, const unsigned char** out, unsigned char* out_len, const 
 template <bool SSL>
 class WsListener final : public Listener {
 public:
-  explicit WsListener(Shard& s) : shard_(s), reaper_(s.loop()) {}
+  explicit WsListener(ServerCore& s) : server_(s), reaper_(s.loop()) {}
 
   ~WsListener() override {
     close();
@@ -148,8 +149,8 @@ public:
   }
 
   core::Status listen() override {
-    const auto& set = *shard_.settings().websocket;
-    uWS::Loop::get(shard_.loop().native());
+    const auto& set = *server_.settings().websocket;
+    uWS::Loop::get(server_.loop().native());
     if constexpr (SSL) {
       uWS::SocketContextOptions o{};
       o.cert_file_name = set.tls->cert_file.c_str();
@@ -165,7 +166,7 @@ public:
     }
     typename uWS::TemplatedApp<SSL>::template WebSocketBehavior<SocketData<SSL>> b;
     b.compression = uWS::DISABLED;
-    b.maxPayloadLength = shard_.settings().max_message;
+    b.maxPayloadLength = server_.settings().max_message;
     b.idleTimeout = static_cast<unsigned short>(set.idle_timeout_s);
     // Never drop: the messages carry one HTTP/2 byte stream. The tunnel stops writing above
     // max_backpressure (H2Link::write_app); TCP streams are bounded by their flow-control windows.
@@ -174,7 +175,7 @@ public:
     b.resetIdleTimeoutOnSend = false;
     b.sendPingsAutomatically = true;
     b.open = [this](Ws<SSL>* ws) {
-      auto* l = new WsLink<SSL>(shard_, ws);
+      auto* l = new WsLink<SSL>(server_, ws);
       ws->getUserData()->link = l;
       sockets_.insert(ws);
       if (!l->open()) {
@@ -228,7 +229,7 @@ public:
 
   bool reload_certificate() override {
     if constexpr (SSL) {
-      const auto& tls = *shard_.settings().websocket->tls;
+      const auto& tls = *server_.settings().websocket->tls;
       bssl::UniquePtr<SSL_CTX> check(SSL_CTX_new(TLS_method()));
       if (!check || !load_pair(check.get(), tls.cert_file, tls.key_file)) {
         return false;
@@ -246,9 +247,9 @@ private:
     const int fd = static_cast<int>(reinterpret_cast<std::intptr_t>(
         us_socket_get_native_handle(0, reinterpret_cast<us_socket_t*>(listen_socket_))));
 #ifdef TCP_CONGESTION
-    if (const auto& cc = shard_.settings().websocket->congestion; !cc.empty()) {
+    if (const auto& cc = server_.settings().websocket->congestion; !cc.empty()) {
       if (::setsockopt(fd, IPPROTO_TCP, TCP_CONGESTION, cc.data(), static_cast<socklen_t>(cc.size())) != 0) {
-        shard_.log(log::Level::warn, log::Event::congestion_unavailable, {});
+        server_.log(log::Level::warn, log::Event::congestion_unavailable, {});
       }
     }
 #endif
@@ -267,12 +268,12 @@ private:
     WsLink<SSL>* l = d->link;
     d->link = nullptr;
     l->gone();
-    shard_.logins().on_close(*l);
+    server_.logins().on_close(*l);
     dead_.emplace_back(l);
     reaper_.start(std::chrono::milliseconds{0}, [this] { dead_.clear(); });
   }
 
-  Shard& shard_;
+  ServerCore& server_;
   uWS::TemplatedApp<SSL>* app_ = nullptr;
   us_listen_socket_t* listen_socket_ = nullptr;
   std::set<Ws<SSL>*> sockets_;
@@ -288,26 +289,20 @@ struct WebSocketFront::Impl {
   std::unique_ptr<Listener> listener;
 };
 
-WebSocketFront::WebSocketFront(Shard& shard) : impl_(std::make_unique<Impl>()) {
-  if (shard.settings().websocket->tls) {
-    impl_->listener = std::make_unique<WsListener<true>>(shard);
+WebSocketFront::WebSocketFront(ServerCore& server) : impl_(std::make_unique<Impl>()) {
+  if (server.settings().websocket->tls) {
+    impl_->listener = std::make_unique<WsListener<true>>(server);
   } else {
-    impl_->listener = std::make_unique<WsListener<false>>(shard);
+    impl_->listener = std::make_unique<WsListener<false>>(server);
   }
 }
 
 WebSocketFront::~WebSocketFront() = default;
 
-core::Status WebSocketFront::listen() {
-  return impl_->listener->listen();
-}
+core::Status WebSocketFront::listen() { return impl_->listener->listen(); }
 
-void WebSocketFront::close() {
-  impl_->listener->close();
-}
+void WebSocketFront::close() { impl_->listener->close(); }
 
-bool WebSocketFront::reload_certificate() {
-  return impl_->listener->reload_certificate();
-}
+bool WebSocketFront::reload_certificate() { return impl_->listener->reload_certificate(); }
 
 }

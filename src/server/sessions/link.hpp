@@ -1,18 +1,23 @@
 #pragma once
 
-#include <map>
+#include <cstdint>
 #include <memory>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 
-#include "server/shard.hpp"
+#include "core/tunnel/tunnel.hpp"
+#include "core/wire/auth.hpp"
+#include "server/platform.hpp"
 
 namespace roommate::server {
 
+struct Session;
+
 enum class ConnState : std::uint8_t { await_connect, await_auth, tunnel, closed };
 
+// One connection of a client over WebSocket or REALITY, and how far it has signed in. Logins drives it; the
+// front that accepted the connection says how to send over it and how to end it.
 class Link {
 public:
   virtual ~Link() = default;
@@ -30,28 +35,6 @@ public:
   std::optional<UserRecord> user;
   std::optional<core::auth::SessionId> resume;
   Session* session = nullptr;
-};
-
-class Logins {
-public:
-  explicit Logins(Shard& shard) : shard_(shard) {}
-
-  void on_text(Link& l, std::string_view text);
-  void on_binary(Link& l, std::span<const std::uint8_t> data);
-  void on_close(Link& l);
-  // Takes the session away from its connection, if it has one, and ends that connection with
-  // session_invalid. The caller then closes the session.
-  void revoke(Session& s);
-
-private:
-  void send(Link& l, const core::proto::Message& m);
-  void reject(Link& l);
-  void connect(Link& l, core::proto::Message& msg);
-  void authenticate(Link& l, core::proto::Message& msg);
-  void control(Link& l, core::proto::Message& msg);
-
-  Shard& shard_;
-  std::map<Session*, Link*> owners_;
 };
 
 }

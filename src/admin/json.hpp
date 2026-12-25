@@ -124,7 +124,7 @@ struct CertificateDoc {
   std::vector<std::string> names{};
   std::int64_t until = 0;  // when it expires, Unix time
   bool trusted = false;    // a public authority vouches for it; otherwise links carry its fingerprint
-  std::string problem{};     // set when there is no usable certificate; the rest is then empty
+  std::string problem{};   // set when there is no usable certificate; the rest is then empty
 };
 
 // What visitors to the server see, and the ways in that go with it.
@@ -291,9 +291,8 @@ struct glz::meta<roommate::admin::KeyDoc> {
 template <>
 struct glz::meta<roommate::admin::SettingDoc> {
   using T = roommate::admin::SettingDoc;
-  static constexpr auto value =
-      object("key", &T::key, "set", &T::set, "value", &T::value, "default", &T::fallback, "restart", &T::restart,
-             "new_links", &T::new_links, "users", &T::users);
+  static constexpr auto value = object("key", &T::key, "set", &T::set, "value", &T::value, "default", &T::fallback,
+                                       "restart", &T::restart, "new_links", &T::new_links, "users", &T::users);
 };
 
 template <>
@@ -309,6 +308,6 @@ template <>
 struct glz::meta<roommate::admin::ServiceDoc> {
   using T = roommate::admin::ServiceDoc;
   static constexpr auto value =
-      object("id", &T::id, "name", &T::name, "default", &T::fallback, "domains", &T::domains, "prefixes",
-             &T::prefixes, "downloads", &T::downloads, "ranges", &T::ranges, "updated", &T::updated);
+      object("id", &T::id, "name", &T::name, "default", &T::fallback, "domains", &T::domains, "prefixes", &T::prefixes,
+             "downloads", &T::downloads, "ranges", &T::ranges, "updated", &T::updated);
 };

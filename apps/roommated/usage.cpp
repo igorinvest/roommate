@@ -26,9 +26,9 @@ std::expected<UsageFile, roommate::app::AppError> load_usage(const std::filesyst
   }
   auto parsed = toml::parse_file(path.string());
   if (!parsed) {
-    return std::unexpected(roommate::app::AppError{
-        path.string(), "line " + std::to_string(parsed.error().source().begin.line),
-        std::string(parsed.error().description())});
+    return std::unexpected(roommate::app::AppError{path.string(),
+                                                   "line " + std::to_string(parsed.error().source().begin.line),
+                                                   std::string(parsed.error().description())});
   }
   const auto& t = parsed.table();
   out.month = t["month"].value_or(std::string());

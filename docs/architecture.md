@@ -35,7 +35,7 @@ The example uses REALITY and a server at `203.0.113.5`.
 
 1. **The client opens a TCP connection** to `203.0.113.5:443` and starts TLS. Its first message is the one Chrome sends, with the name of the website the server stands in front of. One field that Chrome fills with random bytes holds an encrypted stamp instead.
 2. **The server reads the first message.** If the stamp is valid, the server finishes TLS itself. If not, it connects to the website and passes the bytes both ways, so the visitor gets the real website. (`src/server/fronts/reality_front.cpp`)
-3. **The user signs in.** Inside TLS the client opens an HTTP/2 stream and sends its token. The server answers with a random number, and the client proves that it has the user's secret. (`src/server/login.cpp`)
+3. **The user signs in.** Inside TLS the client opens an HTTP/2 stream and sends its token. The server answers with a random number, and the client proves that it has the user's secret. (`src/server/sessions/logins.cpp`)
 4. **The server sets up the session.** It sends a session ID, the client's address, such as `10.66.0.2`, the DNS servers, the routes, the ways in that it has, and in listed mode the version of its catalog.
 5. **The client configures the device:** it creates the tunnel interface and sets addresses, routes and DNS.
 
@@ -65,10 +65,13 @@ An import link holds one way in. After each sign-in the server tells the client 
 
 Streams are used for TCP whenever the server offers them, and packets for the rest. The client can be told to use only packets.
 
+All streams share one connection, and an app may stop reading, for example when a video is paused. What waits for such an app must not fill the memory or hold up the others. So each stream may take at most half of what the others leave free, and its limit grows only while its app reads fast. An iPhone gives the VPN about 50 MB; `src/core/io/stream_window.hpp` keeps waiting downloads well below that.
+
 | Part | Source |
 |---|---|
 | Messages, addresses and packets on the wire | `src/core/wire`, `src/core/tunnel` |
 | HTTP/2 and HTTP/3 | `src/core/h2`, `src/core/quic` |
+| What both offer for TCP streams (`StreamCarrier`) | `src/core/io/streams.hpp` |
 | Padding that hides sizes (REALITY) | `src/core/tunnel/shaping.cpp` |
 | Streams, client end | `src/client/streams` |
 | Streams, server end | `src/server/stream_relay.cpp` |
@@ -85,19 +88,31 @@ Address ranges become routes on the client. Domain names need one more step, bec
 
 This way only that name uses the tunnel, even if other websites share its address.
 
+An app may remember a placeholder address longer than the server does, for example when the server restarted. The server refuses such a connection at once, so the app looks the name up again. A restarted server also starts at a random place in the range, so an old address does not lead to another site.
+
 The server checks every packet and stream against the services the client chose, so a client that changes its routes gets nothing more.
 
 | Part | Source |
 |---|---|
-| Catalog and choices | `src/server/policy/catalog_index.cpp` |
+| Catalog and choices | `src/server/policy/catalog_index.cpp`, `src/server/policy/routing.cpp` |
 | DNS, client | `src/client/dns` |
 | DNS and placeholder addresses, server | `src/server/dns` |
-| Which destinations are allowed | `src/server/policy/destination.cpp`, `src/server/server.cpp` |
+| Which destinations are allowed | `src/server/policy/access_rules.cpp`, `src/server/policy/destination.cpp` |
 | Daily download of address ranges | `apps/roommated/ranges.cpp` |
 
 ## Inside the server
 
-One thread runs an event loop ([libuv](https://libuv.org)) and owns all sessions, so session code needs no locks. `Shard` in `src/server/shard.hpp` holds this state: the listeners, the sessions by address, the DNS proxy and the tunnel interface.
+One thread runs an event loop ([libuv](https://libuv.org)) and owns all sessions, so session code needs no locks. `ServerCore` in `src/server/server_core.hpp` owns the parts, starts and stops them, and lets them find each other.
+
+| Part | What it does | Source in `src/server` |
+|---|---|---|
+| `Sessions` | Opens, finds and closes sessions; counts what each user moved | `sessions/sessions.cpp` |
+| `Logins` | Signs users in and answers their messages | `sessions/logins.cpp` |
+| `TransportSwitch` | Decides which connection carries a session's traffic | `sessions/transport_switch.cpp` |
+| `PacketPath` | Moves packets between sessions and the tunnel interface | `packet_path.cpp` |
+| `StreamRelay` | Connects streams to websites | `stream_relay.cpp` |
+| `Routing`, `AccessRules` | What clients send through the VPN; what they may reach | `policy` |
+| `DnsProxy` | Answers DNS in listed mode | `dns` |
 
 `roommated` is also the command that manages the server. A command such as `roommated user add` changes a file under a lock and then tells the running server through a local socket to read it again (`control.cpp`). Other clients stay connected. Changes to `server.toml` need a restart.
 
@@ -110,6 +125,19 @@ One thread runs an event loop ([libuv](https://libuv.org)) and owns all sessions
 | `remote.cpp` | What an SSH key limited to `roommated` may run |
 
 The network interface is created by the server itself. Firewall rules and address translation come from `packaging/lib/net-setup`, which systemd runs as root before the server starts.
+
+## Inside the client
+
+The client also runs on one thread. `ClientCore` in `src/client/client_core.hpp` connects, signs in, and connects again when the connection is lost. Where it is in this is one value, `Phase`. It owns these parts:
+
+| Part | What it does | Source in `src/client` |
+|---|---|---|
+| `WsClient` | The connection the client signs in over | `connection/ws_client.cpp` |
+| `TransportSwitch`, `QuicPath` | Which connection carries the traffic; the QUIC connection | `connection` |
+| `Keepalive` | Notices that the server is silent | `connection/keepalive.cpp` |
+| `StreamRouting`, `StreamStack` | TCP streams | `streams` |
+| `DnsRelay` | DNS on the device | `dns` |
+| `Device` | The tunnel interface and its network settings | `device.cpp` |
 
 ## Managing servers from the app
 
@@ -135,6 +163,14 @@ Build the tests with:
 cmake --preset debug
 cmake --build build/debug -j "$(getconf _NPROCESSORS_ONLN)"
 ```
+
+The end-to-end tests show that things work. The unit tests show that wrong things are refused, so a unit test covers one of these:
+
+- **What must fail:** bad input, a wrong key or certificate, a damaged message, a limit that is reached. One correct example stands next to the bad ones, because a check that refuses everything would pass as well.
+- **What can be wrong without an error:** traffic counts, padding sizes, matching a name to a service.
+- **What the end-to-end tests do not run:** the parts for Apple systems and most of the server manager.
+
+A unit test is not needed when an end-to-end test would find the same mistake, or when it only checks the wording of a message.
 
 `tests/data` holds the first messages of real Chrome connections. The client's own messages are compared with them.
 

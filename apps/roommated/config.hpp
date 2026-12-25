@@ -10,10 +10,10 @@
 #include <string_view>
 #include <vector>
 
-#include "app_error.hpp"
-#include "cover_check.hpp"
-#include "core/base/net.hpp"
 #include "admin/states.hpp"
+#include "app_error.hpp"
+#include "core/base/net.hpp"
+#include "cover_check.hpp"
 #include "server/platform.hpp"
 #include "server/settings.hpp"
 
@@ -121,6 +121,7 @@ bool uses_website_certificate(const DaemonConfig& cfg);
 
 // Looks at the website REALITY is to show (check_cover); tests give their own.
 using CoverCheck = std::function<CoverVerdict(const std::string& host, std::uint16_t port, const std::string& name)>;
-int config_command(const std::filesystem::path& config_path, int argc, char** argv, const CoverCheck& check = check_cover);
+int config_command(const std::filesystem::path& config_path, int argc, char** argv,
+                   const CoverCheck& check = check_cover);
 
 }

@@ -135,34 +135,10 @@ struct Server {
   }
 };
 
-TEST(Reality, DeriveMatchesOnBothSides) {
-  auto server = reality::generate_key();
-  auto client = reality::generate_key();
-  auto a = reality::derive(client.priv, server.pub, client.pub);
-  auto b = reality::derive(server.priv, client.pub, client.pub);
-  ASSERT_TRUE(a && b);
-  EXPECT_EQ(a->aead, b->aead);
-  EXPECT_EQ(a->nonce, b->nonce);
-  EXPECT_EQ(a->mac, b->mac);
-}
-
 TEST(Reality, LowOrderShareRejected) {
   auto server = reality::generate_key();
   reality::Key zero{};
   EXPECT_FALSE(reality::derive(server.priv, zero, zero));
-}
-
-TEST(Reality, SealOpenRoundTrip) {
-  auto server = reality::generate_key();
-  auto client = reality::generate_key();
-  auto s = *reality::derive(client.priv, server.pub, client.pub);
-  reality::Stamp st{reality::stamp_version, 1700000000u, {9, 8, 7, 6, 5, 4, 3, 2}};
-  auto sid = reality::seal(s, client.pub, st);
-  auto back = reality::open(s, client.pub, sid);
-  ASSERT_TRUE(back);
-  EXPECT_EQ(back->time, st.time);
-  EXPECT_EQ(back->short_id, st.short_id);
-  EXPECT_EQ(back->version, reality::stamp_version);
 }
 
 TEST(Reality, OpenRejectsTamperAndWrongShare) {

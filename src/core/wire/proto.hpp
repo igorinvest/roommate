@@ -139,6 +139,7 @@ enum class ErrorCode : std::uint32_t {
   rate_limited = 3,
   server_busy = 4,
   pool_exhausted = 5,
+  too_many_devices = 6,
 };
 
 std::string encode(const Message& m);

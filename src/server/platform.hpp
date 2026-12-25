@@ -20,7 +20,6 @@ struct TunRequest {
   std::string name;
   core::Ipv4Prefix addr;
   unsigned mtu = 1280;
-  unsigned shard = 0;
 };
 
 class NetSetup {

@@ -19,10 +19,9 @@
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
 
+#include "control.hpp"
 #include "core/base/crypto.hpp"
 #include "core/base/pin.hpp"
-#include "core/base/text.hpp"
-#include "control.hpp"
 #include "exit_codes.hpp"
 #include "fs.hpp"
 #include "proc.hpp"
@@ -60,8 +59,7 @@ std::string self_signed(const std::string& name) {
   }
   const std::string names = "DNS:" + name;
   bssl::UniquePtr<X509_EXTENSION> san(X509V3_EXT_nconf_nid(nullptr, nullptr, NID_subject_alt_name, names.c_str()));
-  if (!san || X509_add_ext(x.get(), san.get(), -1) != 1 ||
-      X509_sign(x.get(), key.get(), EVP_sha256()) == 0 ||
+  if (!san || X509_add_ext(x.get(), san.get(), -1) != 1 || X509_sign(x.get(), key.get(), EVP_sha256()) == 0 ||
       PEM_write_bio_PrivateKey(out.get(), key.get(), nullptr, nullptr, 0, nullptr, nullptr) != 1 ||
       PEM_write_bio_X509(out.get(), x.get()) != 1) {
     return {};
@@ -74,7 +72,7 @@ std::string self_signed(const std::string& name) {
   return std::string(reinterpret_cast<const char*>(data), len);
 }
 
-bool publicly_trusted(X509* leaf, STACK_OF(X509)* chain) {
+bool publicly_trusted(X509* leaf, STACK_OF(X509) * chain) {
   bssl::UniquePtr<X509_STORE> store(X509_STORE_new());
   bssl::UniquePtr<X509_STORE_CTX> ctx(X509_STORE_CTX_new());
   bool ok = store && ctx && X509_STORE_set_default_paths(store.get()) == 1 &&
@@ -138,7 +136,7 @@ std::expected<std::string, AppError> pin_for(const std::filesystem::path& cert_f
 std::optional<AppError> store_certificate(const std::filesystem::path& file, const std::string& pem) {
   std::error_code ec;
   std::filesystem::create_directories(file.parent_path(), ec);
-  struct stat dir {};
+  struct stat dir{};
   if (::stat(file.parent_path().c_str(), &dir) != 0 ||
       !roommate::app::write_file_atomic(file, pem, 0600, dir.st_uid, dir.st_gid)) {
     return AppError{file.string(), "", std::string("cannot write the certificate: ") + std::strerror(errno)};
@@ -260,9 +258,8 @@ roommate::admin::CertificateDoc describe_certificate(const DaemonConfig& cfg, co
     out.source = found->source;
     pem = found->pem;
   } else {
-    return {.problem = "No valid certificate for " + cfg.domain +
-                       " was found in nginx, Caddy (" + from.caddy.string() + ") or Let's Encrypt (" +
-                       from.letsencrypt.string() + ")."};
+    return {.problem = "No valid certificate for " + cfg.domain + " was found in nginx, Caddy (" + from.caddy.string() +
+                       ") or Let's Encrypt (" + from.letsencrypt.string() + ")."};
   }
   bssl::UniquePtr<BIO> in(BIO_new_mem_buf(pem.data(), static_cast<ossl_ssize_t>(pem.size())));
   bssl::UniquePtr<X509> leaf(PEM_read_bio_X509(in.get(), nullptr, nullptr, nullptr));
@@ -286,7 +283,8 @@ roommate::admin::CertificateDoc describe_certificate(const DaemonConfig& cfg, co
 
 std::optional<AppError> copy_website_certificate(const DaemonConfig& cfg, bool* changed, const WebsiteSources& from) {
   if (cfg.domain.empty()) {
-    return AppError{"", "websocket.domain", "required for QUIC: it uses your website's certificate, found by this name"};
+    return AppError{"", "websocket.domain",
+                    "required for QUIC: it uses your website's certificate, found by this name"};
   }
   const auto found = find_website_certificate(cfg.domain, from);
   if (!found) {

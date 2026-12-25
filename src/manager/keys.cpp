@@ -1,4 +1,4 @@
-#include "keys.hpp"
+#include "manager/keys.hpp"
 
 #include <algorithm>
 
@@ -126,11 +126,14 @@ std::string limited_line(std::string_view line) {
 
 namespace {
 
-constexpr std::array<std::string_view, 8> key_types{
-    "ssh-ed25519",         "ssh-rsa",
-    "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384",
-    "ecdsa-sha2-nistp521", "sk-ssh-ed25519@openssh.com",
-    "sk-ecdsa-sha2-nistp256@openssh.com", "ssh-dss"};
+constexpr std::array<std::string_view, 8> key_types{"ssh-ed25519",
+                                                    "ssh-rsa",
+                                                    "ecdsa-sha2-nistp256",
+                                                    "ecdsa-sha2-nistp384",
+                                                    "ecdsa-sha2-nistp521",
+                                                    "sk-ssh-ed25519@openssh.com",
+                                                    "sk-ecdsa-sha2-nistp256@openssh.com",
+                                                    "ssh-dss"};
 
 KeyLine parse_line(std::string_view text) {
   KeyLine k;

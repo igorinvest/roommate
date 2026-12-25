@@ -5,13 +5,14 @@
 #include <span>
 #include <string_view>
 
-#include "server/login.hpp"
-#include "server/stream_relay.hpp"
-#include "core/wire/capsule.hpp"
 #include "core/h2/h2.hpp"
+#include "core/wire/capsule.hpp"
+#include "server/sessions/link.hpp"
+#include "server/stream_relay.hpp"
 
 namespace roommate::server {
 
+class ServerCore;
 class H2Pipe;
 
 // A client connection that speaks HTTP/2 inside its carrier (REALITY's TLS, or WebSocket binary
@@ -19,7 +20,7 @@ class H2Pipe;
 // the tunnel), and plain CONNECT streams for TCP. The carrier supplies the byte transport.
 class H2Link : public Link {
 public:
-  H2Link(Shard& shard, std::uint64_t control_type);
+  H2Link(ServerCore& server, std::uint64_t control_type);
   ~H2Link() override;
 
   void send_text(std::string_view json) override;
@@ -51,7 +52,7 @@ protected:
   // Before the carrier goes: every TCP stream of this connection ends.
   void close_streams();
 
-  Shard& shard_;
+  ServerCore& server_;
 
 private:
   void on_body(std::span<const std::uint8_t> body);

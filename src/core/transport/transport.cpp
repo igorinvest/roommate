@@ -20,7 +20,8 @@ std::optional<Clock> TransportMachine::wake_at() const noexcept {
   if (state_ == TransportState::quic_probing && probe_deadline_) {
     w = probe_deadline_;
   }
-  if (role_ == Role::server && (state_ == TransportState::ws_only || state_ == TransportState::ws_fallback) && retry_at_) {
+  if (role_ == Role::server && (state_ == TransportState::ws_only || state_ == TransportState::ws_fallback) &&
+      retry_at_) {
     w = w ? std::min(*w, *retry_at_) : retry_at_;
   }
   return w;
@@ -94,8 +95,9 @@ Actions TransportMachine::on(TransportEvent e, Clock now) {
       if (state_ == TransportState::quic_probing && probe_deadline_ && now >= *probe_deadline_) {
         fail_probe(now, a);
       }
-      if (role_ == Role::server && cfg_.quic_enabled && (state_ == TransportState::ws_only || state_ == TransportState::ws_fallback) &&
-          retry_at_ && now >= *retry_at_) {
+      if (role_ == Role::server && cfg_.quic_enabled &&
+          (state_ == TransportState::ws_only || state_ == TransportState::ws_fallback) && retry_at_ &&
+          now >= *retry_at_) {
         retry_at_.reset();
         a.send_offer = true;
         probe_deadline_ = now + cfg_.probe_timeout;

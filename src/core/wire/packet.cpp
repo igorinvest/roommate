@@ -1,5 +1,7 @@
 #include "core/wire/packet.hpp"
 
+#include <algorithm>
+
 namespace roommate::core::packet {
 
 namespace {
@@ -192,34 +194,95 @@ std::optional<Udp4> udp_v4(std::span<const std::uint8_t> pkt) noexcept {
   return u;
 }
 
+namespace {
+
+// An IPv4 header and room for `size` bytes after it.
+std::vector<std::uint8_t> ipv4(Ipv4 src, Ipv4 dst, std::uint8_t protocol, std::size_t size) {
+  std::vector<std::uint8_t> out(20 + size, 0);
+  const std::span<std::uint8_t> p(out);
+  p[0] = 0x45;
+  set16(p, 2, static_cast<std::uint16_t>(out.size()));
+  set16(p, 6, 0x4000);
+  p[8] = 64;
+  p[9] = protocol;
+  set16(p, 12, static_cast<std::uint16_t>(src.value >> 16));
+  set16(p, 14, static_cast<std::uint16_t>(src.value));
+  set16(p, 16, static_cast<std::uint16_t>(dst.value >> 16));
+  set16(p, 18, static_cast<std::uint16_t>(dst.value));
+  set16(p, 10, static_cast<std::uint16_t>(~fold(sum_bytes(p.first(20), 0))));
+  return out;
+}
+
+// The checksum of what follows the header, together with the addresses.
+std::uint16_t check_with_addresses(std::span<const std::uint8_t> p) {
+  std::uint32_t sum = sum_bytes(p.subspan(12, 8), 0);
+  sum += p[9];
+  sum += static_cast<std::uint32_t>(p.size() - 20);
+  return static_cast<std::uint16_t>(~fold(sum_bytes(p.subspan(20), sum)));
+}
+
+}
+
 std::vector<std::uint8_t> build_udp_v4(Ipv4 src, std::uint16_t src_port, Ipv4 dst, std::uint16_t dst_port,
                                        std::span<const std::uint8_t> payload) {
   const std::size_t total = 28 + payload.size();
   if (total > 0xffff) {
     return {};
   }
-  std::vector<std::uint8_t> out(total, 0);
+  auto out = ipv4(src, dst, proto_udp, total - 20);
   const std::span<std::uint8_t> p(out);
-  p[0] = 0x45;
-  set16(p, 2, static_cast<std::uint16_t>(total));
-  set16(p, 6, 0x4000);
-  p[8] = 64;
-  p[9] = proto_udp;
-  set16(p, 12, static_cast<std::uint16_t>(src.value >> 16));
-  set16(p, 14, static_cast<std::uint16_t>(src.value));
-  set16(p, 16, static_cast<std::uint16_t>(dst.value >> 16));
-  set16(p, 18, static_cast<std::uint16_t>(dst.value));
-  set16(p, 10, static_cast<std::uint16_t>(~fold(sum_bytes(p.first(20), 0))));
   set16(p, 20, src_port);
   set16(p, 22, dst_port);
   set16(p, 24, static_cast<std::uint16_t>(total - 20));
   std::copy(payload.begin(), payload.end(), out.begin() + 28);
-  std::uint32_t sum = sum_bytes(p.subspan(12, 8), 0);
-  sum += proto_udp;
-  sum += static_cast<std::uint32_t>(total - 20);
-  sum = sum_bytes(p.subspan(20), sum);
-  auto check = static_cast<std::uint16_t>(~fold(sum));
+  const auto check = check_with_addresses(p);
   set16(p, 26, check == 0 ? 0xffff : check);
+  return out;
+}
+
+std::vector<std::uint8_t> refusal_v4(std::span<const std::uint8_t> pkt) {
+  constexpr std::uint8_t fin = 0x01, syn = 0x02, rst = 0x04, ack = 0x10;
+  const auto m = inspect(pkt);
+  // Later fragments have no ports, and a refusal is never refused.
+  if (!m || m->version != 4 || (get16(pkt, 6) & 0x1fffu) != 0 || m->src_port == 0) {
+    return {};
+  }
+  const Ipv4 from = *dst_v4(pkt);
+  const Ipv4 to = *src_v4(pkt);
+  const std::size_t l4 = std::size_t{pkt[0] & 0x0fu} * 4;
+  if (m->protocol == proto_tcp) {
+    if ((m->tcp_flags & rst) != 0) {
+      return {};
+    }
+    auto out = ipv4(from, to, proto_tcp, 20);
+    const std::span<std::uint8_t> p(out);
+    set16(p, 20, m->dst_port);
+    set16(p, 22, m->src_port);
+    p[32] = 5 << 4;
+    if ((m->tcp_flags & ack) != 0) {
+      std::copy_n(pkt.begin() + static_cast<std::ptrdiff_t>(l4) + 8, 4, out.begin() + 24);
+      p[33] = rst;
+    } else {
+      const auto seq = (std::uint32_t{get16(pkt, l4 + 4)} << 16) | get16(pkt, l4 + 6);
+      const auto next = static_cast<std::uint32_t>(seq + m->payload_size + ((m->tcp_flags & syn) != 0 ? 1 : 0) +
+                                                   ((m->tcp_flags & fin) != 0 ? 1 : 0));
+      set16(p, 28, static_cast<std::uint16_t>(next >> 16));
+      set16(p, 30, static_cast<std::uint16_t>(next));
+      p[33] = rst | ack;
+    }
+    set16(p, 36, check_with_addresses(p));
+    return out;
+  }
+  if (m->protocol != proto_udp) {
+    return {};
+  }
+  const std::size_t quoted = l4 + 8;
+  auto out = ipv4(from, to, proto_icmp, 8 + quoted);
+  const std::span<std::uint8_t> p(out);
+  p[20] = 3;
+  p[21] = 3;
+  std::copy_n(pkt.begin(), quoted, out.begin() + 28);
+  set16(p, 22, static_cast<std::uint16_t>(~fold(sum_bytes(p.subspan(20), 0))));
   return out;
 }
 

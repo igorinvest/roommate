@@ -37,7 +37,7 @@ bool make_missing(const std::filesystem::path& file, const std::string& content,
   if (std::filesystem::exists(file, ec)) {
     return true;
   }
-  struct stat dir {};
+  struct stat dir{};
   const auto folder = file.has_parent_path() ? file.parent_path() : std::filesystem::path(".");
   if (::stat(folder.c_str(), &dir) != 0 ||
       !roommate::app::write_file_atomic(file, content, 0640, dir.st_uid, dir.st_gid)) {
@@ -71,9 +71,8 @@ std::string joined(const std::vector<std::string>& items) {
 std::optional<Ipv4Prefix> free_pool(const std::vector<Ipv4Prefix>& networks) {
   for (unsigned second = 66; second < 100; ++second) {
     const Ipv4Prefix p{Ipv4{(10u << 24) | (second << 16)}, 24};
-    if (std::none_of(networks.begin(), networks.end(), [&](const Ipv4Prefix& n) {
-          return p.contains(n.network()) || n.contains(p.network());
-        })) {
+    if (std::none_of(networks.begin(), networks.end(),
+                     [&](const Ipv4Prefix& n) { return p.contains(n.network()) || n.contains(p.network()); })) {
       return p;
     }
   }
@@ -127,37 +126,45 @@ SetupReport setup_report(const Machine& m, const std::vector<std::string>& servi
     r.did.push_back("Turned on WebSocket and QUIC on port " + port +
                     ", with a certificate Roommate makes itself. Visitors see \"Not Found\".");
     if (m.passed_over.size() == 1) {
-      r.did.push_back("Did not use your website " + m.passed_over.front() + " for REALITY: " +
-                      (m.why_not.empty() ? "it does not suit it" : m.why_not) + ".");
+      r.did.push_back("Did not use your website " + m.passed_over.front() +
+                      " for REALITY: " + (m.why_not.empty() ? "it does not suit it" : m.why_not) + ".");
     } else if (m.passed_over.size() > 1) {
       r.did.push_back("Did not use a website for REALITY: there are several (" + joined(m.passed_over) +
                       "), and which one is yours to choose.");
     }
   }
   if (!services.empty()) {
-    r.did.push_back("Sends only these services through the VPN: " + joined(services) + ". All other traffic goes directly.");
+    r.did.push_back("Sends only these services through the VPN: " + joined(services) +
+                    ". All other traffic goes directly.");
   }
   r.did.push_back("Did not change your web server, your own firewall rules or any other program.");
-  r.did.push_back("While it runs, the service has firewall rules of its own, in the nftables table \"roommated\": they pass "
-                  "users' traffic on to the internet and keep users out of this server and private networks. Installing the package turned on IPv4 forwarding "
-                  "(net.ipv4.ip_forward), which that needs.");
+  r.did.push_back(
+      "While it runs, the service has firewall rules of its own, in the nftables table \"roommated\": they pass "
+      "users' traffic on to the internet and keep users out of this server and private networks. Installing the "
+      "package turned on IPv4 forwarding "
+      "(net.ipv4.ip_forward), which that needs.");
 
-  r.advice.push_back("Add the first user: sudo roommated user add NAME --server ADDRESS (the address devices reach this "
-                     "server at), or use the Roommate app: Servers > Add Server.");
-  r.advice.push_back("If this server has a firewall, open TCP port " + port + (m.site.empty() ? " and UDP port " + port : "") + ".");
+  r.advice.push_back(
+      "Add the first user: sudo roommated user add NAME --server ADDRESS (the address devices reach this "
+      "server at), or use the Roommate app: Servers > Add Server.");
+  r.advice.push_back("If this server has a firewall, open TCP port " + port +
+                     (m.site.empty() ? " and UDP port " + port : "") + ".");
   if (moved) {
     r.advice.push_back("Move Roommate to port 443 if you can: some networks allow no other. " +
-                       (m.site.empty() ? std::string("The program there now has to move first.")
-                                       : "Your web server has to move to a local port first; the server guide shows how "
-                                         "(\"Your own website, with the VPN in front of it\")."));
+                       (m.site.empty()
+                            ? std::string("The program there now has to move first.")
+                            : "Your web server has to move to a local port first; the server guide shows how "
+                              "(\"Your own website, with the VPN in front of it\")."));
   }
   if (!m.site.empty()) {
-    r.advice.push_back("Networks your users are on can read the name " + m.site +
-                       " when they connect. If it should not be linked to the VPN, choose another website: see \"Another "
-                       "website\" in the server guide.");
+    r.advice.push_back(
+        "Networks your users are on can read the name " + m.site +
+        " when they connect. If it should not be linked to the VPN, choose another website: see \"Another "
+        "website\" in the server guide.");
   } else {
-    r.advice.push_back("Choose what visitors to the server see: \"Choose how clients connect\" in the server guide, or "
-                       "Website in the app.");
+    r.advice.push_back(
+        "Choose what visitors to the server see: \"Choose how clients connect\" in the server guide, or "
+        "Website in the app.");
   }
   return r;
 }

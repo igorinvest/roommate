@@ -73,6 +73,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
     }
 
+    override func wake() {
+        withTunnel { rm_tunnel_woke($0) }
+    }
+
     private func run(_ t: OpaquePointer) {
         let code = rm_tunnel_run(t)
         let failure: Error? = code == 0 ? nil : TunnelEnd.error(code)

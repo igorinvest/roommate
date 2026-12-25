@@ -12,6 +12,7 @@
 
 #include "certificate.hpp"
 #include "config_text.hpp"
+#include "core/base/text.hpp"
 #include "edit_lock.hpp"
 #include "exit_codes.hpp"
 #include "fs.hpp"
@@ -20,7 +21,6 @@
 #include "toml_edit.hpp"
 #include "users_cli.hpp"
 #include "web_server.hpp"
-#include "core/base/text.hpp"
 
 // `roommated config`: shows and changes the settings in server.toml.
 namespace roommated {
@@ -31,31 +31,37 @@ namespace {
 // links users have: every user needs a new import link.
 bool in_client_profiles(std::string_view dotted) {
   static constexpr std::array<std::string_view, 11> keys{
-      "reality.listen",  "reality.server_names", "reality.private_key", "reality.short_ids",
-      "reality.shaping", "websocket.domain",     "websocket.path",      "websocket.certificate",
+      "reality.listen",    "reality.server_names", "reality.private_key", "reality.short_ids",
+      "reality.shaping",   "websocket.domain",     "websocket.path",      "websocket.certificate",
       "websocket.address", "websocket.cert",       "websocket.listen"};
   return std::find(keys.begin(), keys.end(), dotted) != keys.end();
 }
 
 int config_usage() {
-  std::fprintf(stderr,
-               "usage: roommated [-c CONFIG] config keys\n"
-               "       roommated [-c CONFIG] config list\n"
-               "       roommated [-c CONFIG] config get SECTION.KEY\n"
-               "       roommated [-c CONFIG] config set SECTION.KEY VALUE [SECTION.KEY VALUE...]   (all of them, or none)\n"
-               "       roommated [-c CONFIG] config unset SECTION.KEY\n"
-               "       roommated [-c CONFIG] config import-certificate < FILE   (certificate and key, PEM)\n"
-               "Each takes --json: one JSON object on stdout, for programs.\n");
+  std::fprintf(
+      stderr,
+      "usage: roommated [-c CONFIG] config keys\n"
+      "       roommated [-c CONFIG] config list\n"
+      "       roommated [-c CONFIG] config get SECTION.KEY\n"
+      "       roommated [-c CONFIG] config set SECTION.KEY VALUE [SECTION.KEY VALUE...]   (all of them, or none)\n"
+      "       roommated [-c CONFIG] config unset SECTION.KEY\n"
+      "       roommated [-c CONFIG] config import-certificate < FILE   (certificate and key, PEM)\n"
+      "Each takes --json: one JSON object on stdout, for programs.\n");
   return roommate::app::exit_usage;
 }
 
 const char* kind_name(SettingKind k) {
   switch (k) {
-    case SettingKind::text: return "text";
-    case SettingKind::integer: return "number";
-    case SettingKind::boolean: return "true/false";
-    case SettingKind::texts: return "list of texts";
-    case SettingKind::integers: return "list of numbers";
+    case SettingKind::text:
+      return "text";
+    case SettingKind::integer:
+      return "number";
+    case SettingKind::boolean:
+      return "true/false";
+    case SettingKind::texts:
+      return "list of texts";
+    case SettingKind::integers:
+      return "list of numbers";
   }
   return "";
 }
@@ -67,7 +73,8 @@ std::optional<std::string> toml_value(const KeyInfo& k, const std::string& v) {
     std::size_t pos = 0;
     while (pos <= v.size()) {
       auto comma = v.find(',', pos);
-      auto item = std::string(roommate::core::trim(v.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos)));
+      auto item = std::string(
+          roommate::core::trim(v.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos)));
       if (!item.empty()) {
         out.push_back(item);
       }
@@ -79,14 +86,19 @@ std::optional<std::string> toml_value(const KeyInfo& k, const std::string& v) {
     return out;
   };
   auto is_integer = [](const std::string& s) {
-    return !s.empty() && std::all_of(s.begin() + (s[0] == '-' ? 1 : 0), s.end(), [](char c) { return c >= '0' && c <= '9'; }) &&
+    return !s.empty() &&
+           std::all_of(s.begin() + (s[0] == '-' ? 1 : 0), s.end(), [](char c) { return c >= '0' && c <= '9'; }) &&
            s != "-";
   };
   switch (k.kind) {
-    case SettingKind::text: return toml_str(v);
-    case SettingKind::integer: return is_integer(v) ? std::optional<std::string>(v) : std::nullopt;
-    case SettingKind::boolean: return v == "true" || v == "false" ? std::optional<std::string>(v) : std::nullopt;
-    case SettingKind::texts: return toml_strs(items());
+    case SettingKind::text:
+      return toml_str(v);
+    case SettingKind::integer:
+      return is_integer(v) ? std::optional<std::string>(v) : std::nullopt;
+    case SettingKind::boolean:
+      return v == "true" || v == "false" ? std::optional<std::string>(v) : std::nullopt;
+    case SettingKind::texts:
+      return toml_strs(items());
     case SettingKind::integers: {
       std::string out = "[";
       for (const auto& i : items()) {
@@ -109,15 +121,25 @@ using roommate::admin::ConfigValue;
 using roommate::admin::KeyDoc;
 using roommate::admin::KeysDoc;
 using roommate::admin::ListedSettingDoc;
-using roommate::admin::SettingListDoc;
 using roommate::admin::SettingDoc;
+using roommate::admin::SettingListDoc;
 using roommate::admin::SiteKind;
 
 roommate::admin::WebsiteDoc website_doc(const DaemonConfig& cfg) {
   const auto site = website(cfg);
   const auto& s = cfg.server;
-  roommate::admin::WebsiteDoc out{site.kind, site.name, s.reality.has_value(), s.websocket.has_value(),
-                                  s.quic.has_value(), {}, 0, device_port(cfg), advice(cfg), {}, {}, 0};
+  roommate::admin::WebsiteDoc out{site.kind,
+                                  site.name,
+                                  s.reality.has_value(),
+                                  s.websocket.has_value(),
+                                  s.quic.has_value(),
+                                  {},
+                                  0,
+                                  device_port(cfg),
+                                  advice(cfg),
+                                  {},
+                                  {},
+                                  0};
   if (site.kind == SiteKind::own && s.reality) {
     out.port = s.reality->target_port;
   }
@@ -150,13 +172,19 @@ std::optional<ConfigValue> typed_value(const KeyInfo& k, const std::string& raw)
   }
   switch (k.kind) {
     case SettingKind::text:
-      if (auto v = node->value<std::string>()) return ConfigValue(*v);
+      if (auto v = node->value<std::string>()) {
+        return ConfigValue(*v);
+      }
       break;
     case SettingKind::integer:
-      if (auto v = node->value<std::int64_t>()) return ConfigValue(*v);
+      if (auto v = node->value<std::int64_t>()) {
+        return ConfigValue(*v);
+      }
       break;
     case SettingKind::boolean:
-      if (auto v = node->value<bool>()) return ConfigValue(*v);
+      if (auto v = node->value<bool>()) {
+        return ConfigValue(*v);
+      }
       break;
     case SettingKind::texts:
     case SettingKind::integers: {
@@ -217,7 +245,8 @@ std::optional<AppError> check_change(const DaemonConfig* before, const DaemonCon
   std::error_code ec;
   if (w && w->tls && w->tls->cert_file == after.uploaded_certificate() &&
       !std::filesystem::exists(after.uploaded_certificate(), ec)) {
-    return AppError{"", "websocket.certificate", "no certificate was sent yet; upload yours first (roommated config import-certificate)"};
+    return AppError{"", "websocket.certificate",
+                    "no certificate was sent yet; upload yours first (roommated config import-certificate)"};
   }
   const bool same = before != nullptr && uses_website_certificate(*before) && before->domain == after.domain;
   return uses_website_certificate(after) && !same ? copy_website_certificate(after) : std::nullopt;
@@ -269,7 +298,8 @@ int import_certificate(const std::filesystem::path& config_path, bool as_json) {
   }
   const auto& w = cfg->server.websocket;
   const bool used = w && w->tls && w->tls->cert_file == cfg->uploaded_certificate();
-  SettingDoc out{dotted, false, std::nullopt, std::string(find_key(dotted)->fallback), used, std::nullopt, std::nullopt};
+  SettingDoc out{dotted, false,        std::nullopt, std::string(find_key(dotted)->fallback),
+                 used,   std::nullopt, std::nullopt};
   if (used && !cfg->server.reality) {
     out.new_links = true;
     out.users = enabled_users(*cfg);
@@ -301,16 +331,15 @@ int config_command(const std::filesystem::path& config_path, int argc, char** ar
     if (as_json) {
       KeysDoc doc;
       for (const auto& k : config_keys()) {
-        doc.keys.push_back({std::string(k.section) + "." + std::string(k.name), k.kind, std::string(k.help),
-                            std::string(k.fallback)});
+        doc.keys.push_back(
+            {std::string(k.section) + "." + std::string(k.name), k.kind, std::string(k.help), std::string(k.fallback)});
       }
       json::print(doc);
       return exit_ok;
     }
     for (const auto& k : config_keys()) {
       std::printf("%s.%s\t%s\t%s%s%s\n", std::string(k.section).c_str(), std::string(k.name).c_str(), kind_name(k.kind),
-                  std::string(k.help).c_str(), k.fallback.empty() ? "" : " Default: ",
-                  std::string(k.fallback).c_str());
+                  std::string(k.help).c_str(), k.fallback.empty() ? "" : " Default: ", std::string(k.fallback).c_str());
     }
     return exit_ok;
   }

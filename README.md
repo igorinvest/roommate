@@ -50,7 +50,7 @@ See [Roommate for macOS and iOS](apps/Roommate%20Swift/README.md).
 | Release the app and server under your own name | [Release under your own name](docs/release.md) |
 | Manage a server from scripts | [Manage a server from programs](docs/scripting.md) |
 | Know what is protected and what is not | [Security](SECURITY.md) |
-| Understand or change the code | [Architecture](docs/architecture.md) |
+| Understand or change the code | [Architecture](docs/architecture.md), [Code style](docs/code-style.md) |
 
 ## Licence
 

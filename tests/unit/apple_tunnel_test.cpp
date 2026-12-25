@@ -44,8 +44,10 @@ TEST(AppleTunnel, KeptWaysReplaceTheProfilesOwn) {
   EXPECT_NE(json.find("\"server\":\"b.test\""), std::string::npos) << json;
   EXPECT_NE(json.find("\"ways\":[\"websocket\"]"), std::string::npos) << json;
   EXPECT_EQ(json.find("\"offers\""), std::string::npos) << json;
-  EXPECT_EQ(rm_profile_check(profile.c_str(), "[websocket]\nserver = \"b.test\"\n[offers]\nstreams = true\neverything = false\n",
-                             &summary), nullptr);
+  EXPECT_EQ(
+      rm_profile_check(profile.c_str(),
+                       "[websocket]\nserver = \"b.test\"\n[offers]\nstreams = true\neverything = false\n", &summary),
+      nullptr);
   json = take(summary);
   EXPECT_NE(json.find("\"offers\":{\"streams\":true,\"everything\":false}"), std::string::npos) << json;
   // Unusable text changes nothing.

@@ -9,7 +9,7 @@ build-*/
 /out/
 __pycache__/
 e2e-report.json
-/scope/
+/internal/
 
 # Xcode per-user state (user names, window layout, schemes). The project file
 # itself is shared: it holds no team ID or bundle ID, those come from an

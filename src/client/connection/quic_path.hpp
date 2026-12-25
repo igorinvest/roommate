@@ -7,14 +7,14 @@
 #include <string>
 #include <vector>
 
-#include "core/wire/capsule.hpp"
 #include "core/base/errc.hpp"
-#include "core/io/loop.hpp"
 #include "core/base/net.hpp"
-#include "core/wire/proto.hpp"
+#include "core/io/loop.hpp"
+#include "core/io/udp.hpp"
 #include "core/quic/quic.hpp"
 #include "core/tunnel/tunnel.hpp"
-#include "core/io/udp.hpp"
+#include "core/wire/capsule.hpp"
+#include "core/wire/proto.hpp"
 
 namespace roommate::client {
 
@@ -34,18 +34,11 @@ public:
     std::function<void(core::capsule::View)> capsule;
     std::function<void(std::span<const std::uint8_t>)> datagram;
     std::function<void(core::Errc)> failed;
-  };
-  struct StreamCallbacks {
-    std::function<void(std::int64_t, int)> on_response;
-    std::function<void(std::int64_t, std::span<const std::uint8_t>)> on_data;
-    std::function<void(std::int64_t)> on_fin;
-    std::function<void(std::int64_t)> on_closed;
-    std::function<void(std::int64_t)> on_writable;
     // conn() is about to go away: nothing may use it after this returns.
-    std::function<void()> on_gone;
+    std::function<void()> gone;
   };
 
-  QuicPath(core::Loop& loop, std::function<void(int)> protect, Callbacks cb, StreamCallbacks streams);
+  QuicPath(core::Loop& loop, std::function<void(int)> protect, Callbacks cb);
   ~QuicPath();
   QuicPath(const QuicPath&) = delete;
   QuicPath& operator=(const QuicPath&) = delete;
@@ -62,7 +55,6 @@ private:
   core::Loop& loop_;
   std::function<void(int)> protect_;
   Callbacks cb_;
-  StreamCallbacks streams_;
   std::shared_ptr<core::quic::TlsContext> tls_;
   std::string pin_;  // what tls_ was made for
   std::unique_ptr<core::UdpSocket> udp_;

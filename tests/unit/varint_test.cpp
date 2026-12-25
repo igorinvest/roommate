@@ -30,8 +30,8 @@ TEST(Varint, Rfc9000Examples) {
 }
 
 TEST(Varint, RoundTripAtBoundaries) {
-  const std::array<std::uint64_t, 9> values = {0, 63, 64, 16383, 16384, (1ull << 30) - 1, 1ull << 30,
-                                               varint::max_value - 1, varint::max_value};
+  const std::array<std::uint64_t, 9> values = {
+      0, 63, 64, 16383, 16384, (1ull << 30) - 1, 1ull << 30, varint::max_value - 1, varint::max_value};
   for (auto v : values) {
     std::array<std::uint8_t, 8> buf{};
     auto n = varint::encode(v, buf);

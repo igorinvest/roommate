@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include "core/wire/capsule.hpp"
 #include "core/base/ranges.hpp"
+#include "core/wire/capsule.hpp"
 
 using namespace roommate::core;
 

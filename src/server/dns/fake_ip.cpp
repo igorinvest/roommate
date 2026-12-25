@@ -1,10 +1,15 @@
 #include "server/dns/fake_ip.hpp"
 
+#include "core/base/crypto.hpp"
+
 namespace roommate::server {
 
 FakePool::FakePool(core::Ipv4Prefix range) : range_(range) {
   const auto size = range.size();
   capacity_ = size > 2 ? static_cast<std::size_t>(size - 2) : 0;
+  // Not from the first address: after a restart an app may still use one it got before, and that one must
+  // not lead to another site now.
+  next_ = capacity_ > 0 ? static_cast<std::size_t>(core::crypto::random_u64() % capacity_) : 0;
 }
 
 void FakePool::touch(Entry& e, Time now) {

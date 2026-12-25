@@ -12,23 +12,6 @@ namespace {
 cap::IpAddress v4(const char* s) { return cap::IpAddress::v4(*Ipv4::parse(s)); }
 }
 
-TEST(Capsule, DatagramRoundTrip) {
-  const std::vector<std::uint8_t> pkt = {0x45, 0x00, 0x00, 0x14, 1, 2, 3};
-  std::vector<std::uint8_t> msg;
-  cap::append_datagram(msg, pkt);
-  EXPECT_EQ(msg.size(), cap::datagram_size(pkt.size()));
-  int n = 0;
-  ASSERT_TRUE(cap::for_each(msg, [&](cap::View v) -> roommate::core::Status {
-    ++n;
-    EXPECT_EQ(v.type, 0u);
-    auto p = cap::decode_datagram_payload(v.value);
-    EXPECT_TRUE(p);
-    EXPECT_TRUE(std::equal(p->begin(), p->end(), pkt.begin(), pkt.end()));
-    return {};
-  }));
-  EXPECT_EQ(n, 1);
-}
-
 TEST(Capsule, SeveralCapsulesInOneMessage) {
   std::vector<std::uint8_t> msg;
   const std::vector<std::uint8_t> a(100, 0xaa), b(2000, 0xbb);

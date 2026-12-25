@@ -32,7 +32,7 @@ struct WebSocketWay {
   std::string ca_file;
   // Set when the server uses a custom certificate: the fingerprint of the only one to accept.
   std::string pin;
-  bool quic = true;  // try QUIC when the server offers it
+  bool quic = true;           // try QUIC when the server offers it
   bool quic_offered = false;  // the server said that it does
 };
 
@@ -117,7 +117,7 @@ bool use_ways(Profile& p, std::string_view kept);
 // The client's settings for the chosen way.
 ClientSettings settings_from(const Profile& p);
 
-const char* way_name(Way w);  // "reality" or "websocket"
+const char* way_name(Way w);                         // "reality" or "websocket"
 std::optional<Way> way_from(std::string_view name);  // also takes "ws"
 
 }

@@ -19,6 +19,8 @@ public:
 
   virtual core::Status run() = 0;
   virtual void stop() = 0;
+  // The device slept: finds out within seconds whether the connection still works.
+  virtual void woke() = 0;
   virtual void select(std::vector<std::string> services) = 0;
 };
 

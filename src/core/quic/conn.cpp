@@ -1,15 +1,49 @@
+#include "callbacks.hpp"
 #include "conn_impl.hpp"
 
+#include "core/base/crypto.hpp"
 #include "core/base/pin.hpp"
+#include "core/base/varint.hpp"
 
 namespace roommate::core::quic {
+
+namespace {
+
+ngtcp2_transport_params transport_params(bool is_server, std::chrono::seconds idle) {
+  ngtcp2_transport_params p;
+  ngtcp2_transport_params_default(&p);
+  // The least; each stream gets its share as it opens (ReceiveWindow).
+  p.initial_max_stream_data_bidi_local = receive_limits.least;
+  p.initial_max_stream_data_bidi_remote = receive_limits.least;
+  p.initial_max_stream_data_uni = 1 << 16;
+  p.initial_max_data = 16 << 20;
+  p.initial_max_streams_bidi = is_server ? server_max_streams : 0;
+  p.initial_max_streams_uni = 3;
+  p.max_idle_timeout = static_cast<ngtcp2_duration>(idle.count()) * NGTCP2_SECONDS;
+  p.max_datagram_frame_size = max_datagram_frame;
+  p.active_connection_id_limit = 4;
+  return p;
+}
+
+ngtcp2_settings quic_settings() {
+  ngtcp2_settings s;
+  ngtcp2_settings_default(&s);
+  s.initial_ts = timestamp();
+  s.max_tx_udp_payload_size = max_udp_payload;
+  s.no_tx_udp_payload_size_shaping = 1;
+  s.no_pmtud = 1;
+  s.cc_algo = NGTCP2_CC_ALGO_BBR;
+  return s;
+}
+
+}
 
 Status Conn::Impl::init_ssl() {
   ssl = SSL_new(static_cast<SSL_CTX*>(tls->native()));
   if (ssl == nullptr) {
     return fail(Errc::tls);
   }
-  ref.get_conn = get_conn;
+  ref.get_conn = conn_of;
   ref.user_data = this;
   SSL_set_app_data(ssl, &ref);
   return {};
@@ -37,19 +71,17 @@ Status Conn::Impl::init_client(const ClientConfig& cfg) {
   scid.datalen = scid_len;
   crypto::random_bytes({scid.data, scid.datalen});
 
-  ngtcp2_settings settings;
-  fill_settings(settings);
+  ngtcp2_settings settings = quic_settings();
   if (!cfg.token.empty()) {
     settings.token = cfg.token.data();
     settings.tokenlen = cfg.token.size();
   }
-  ngtcp2_transport_params params;
-  fill_params(params, cfg.idle_timeout);
+  ngtcp2_transport_params params = transport_params(is_server, cfg.idle_timeout);
 
   ngtcp2_path path{as_addr(local), as_addr(remote), nullptr};
-  auto callbacks = quic_callbacks();
-  if (ngtcp2_conn_client_new(&conn, &dcid, &scid, &path, NGTCP2_PROTO_VER_V1, &callbacks, &settings, &params,
-                             nullptr, this) != 0) {
+  auto callbacks = quic_callbacks(is_server);
+  if (ngtcp2_conn_client_new(&conn, &dcid, &scid, &path, NGTCP2_PROTO_VER_V1, &callbacks, &settings, &params, nullptr,
+                             this) != 0) {
     return fail(Errc::quic);
   }
   ngtcp2_conn_set_tls_native_handle(conn, ssl);
@@ -77,14 +109,12 @@ Status Conn::Impl::init_server(const ServerConfig& cfg) {
   scid.datalen = scid_len;
   crypto::random_bytes({scid.data, scid.datalen});
 
-  ngtcp2_settings settings;
-  fill_settings(settings);
+  ngtcp2_settings settings = quic_settings();
   settings.token = hd.token;
   settings.tokenlen = hd.tokenlen;
   settings.token_type = NGTCP2_TOKEN_TYPE_NEW_TOKEN;
 
-  ngtcp2_transport_params params;
-  fill_params(params, cfg.idle_timeout);
+  ngtcp2_transport_params params = transport_params(is_server, cfg.idle_timeout);
   params.original_dcid = hd.dcid;
   params.original_dcid_present = 1;
   params.stateless_reset_token_present = 1;
@@ -94,7 +124,7 @@ Status Conn::Impl::init_server(const ServerConfig& cfg) {
   }
 
   ngtcp2_path path{as_addr(local), as_addr(remote), nullptr};
-  auto callbacks = quic_callbacks();
+  auto callbacks = quic_callbacks(is_server);
   if (ngtcp2_conn_server_new(&conn, &hd.scid, &scid, &path, hd.version, &callbacks, &settings, &params, nullptr,
                              this) != 0) {
     return fail(Errc::quic);
@@ -104,6 +134,45 @@ Status Conn::Impl::init_server(const ServerConfig& cfg) {
   cids.push_back(cid_key(hd.dcid));
   cids.push_back(cid_key(scid));
   return {};
+}
+
+bool Conn::Impl::on_handshake_done() {
+  if (!setup_h3()) {
+    return false;
+  }
+  if (cb.on_ready) {
+    cb.on_ready();
+  }
+  return is_server || !pending_request || submit_request();
+}
+
+bool Conn::Impl::new_cid(ngtcp2_cid& cid, ngtcp2_stateless_reset_token& token, std::size_t len) {
+  crypto::random_bytes({cid.data, len});
+  cid.datalen = len;
+  if (!is_server) {
+    crypto::random_bytes(token.data);
+    return true;
+  }
+  if (ngtcp2_crypto_generate_stateless_reset_token(token.data, static_secret.data(), static_secret.size(), &cid) != 0) {
+    return false;
+  }
+  auto key = cid_key(cid);
+  cids.push_back(key);
+  if (cb.on_cid_new) {
+    cb.on_cid_new(key);
+  }
+  return true;
+}
+
+void Conn::Impl::retire_cid(const ngtcp2_cid& cid) {
+  if (!is_server) {
+    return;
+  }
+  auto key = cid_key(cid);
+  std::erase(cids, key);
+  if (cb.on_cid_retired) {
+    cb.on_cid_retired(key);
+  }
 }
 
 bool Conn::Impl::queue_datagram(std::span<const std::uint8_t> packet) {
@@ -144,7 +213,11 @@ void Conn::Impl::write() {
   ngtcp2_path_storage_zero(&ps);
   ngtcp2_pkt_info pi{};
   const auto ts = timestamp();
-  for (;;) {
+  // One burst, then the timer waits until the next one is due. A whole congestion window at once would
+  // overflow buffers on the way, and the loss would slow the connection down.
+  const std::size_t burst = ngtcp2_conn_get_send_quantum2(conn);
+  std::size_t sent = 0;
+  while (sent < burst) {
     if (tunnel && !dgram_queue.empty()) {
       auto& d = dgram_queue.front();
       int accepted = 0;
@@ -173,6 +246,7 @@ void Conn::Impl::write() {
         break;
       }
       send_packet({txbuf.data(), static_cast<std::size_t>(nw)});
+      sent += static_cast<std::size_t>(nw);
       continue;
     }
 
@@ -183,8 +257,8 @@ void Conn::Impl::write() {
     if (h3 != nullptr && ngtcp2_conn_get_max_data_left(conn) > 0) {
       cnt = nghttp3_conn_writev_stream(h3, &sid, &fin, vec.data(), vec.size());
       if (cnt < 0) {
-        ngtcp2_ccerr_set_application_error(
-            &last_error, nghttp3_err_infer_quic_app_error_code(static_cast<int>(cnt)), nullptr, 0);
+        ngtcp2_ccerr_set_application_error(&last_error, nghttp3_err_infer_quic_app_error_code(static_cast<int>(cnt)),
+                                           nullptr, 0);
         fail_conn(NGTCP2_ERR_CALLBACK_FAILURE);
         return;
       }
@@ -194,9 +268,9 @@ void Conn::Impl::write() {
     if (fin != 0) {
       flags |= NGTCP2_WRITE_STREAM_FLAG_FIN;
     }
-    auto nw = ngtcp2_conn_writev_stream(conn, &ps.path, &pi, txbuf.data(), txbuf.size(), &ndatalen, flags, sid,
-                                        reinterpret_cast<const ngtcp2_vec*>(vec.data()),
-                                        static_cast<std::size_t>(cnt), ts);
+    auto nw =
+        ngtcp2_conn_writev_stream(conn, &ps.path, &pi, txbuf.data(), txbuf.size(), &ndatalen, flags, sid,
+                                  reinterpret_cast<const ngtcp2_vec*>(vec.data()), static_cast<std::size_t>(cnt), ts);
     if (nw < 0) {
       if (nw == NGTCP2_ERR_STREAM_DATA_BLOCKED) {
         nghttp3_conn_block_stream(h3, sid);
@@ -226,6 +300,7 @@ void Conn::Impl::write() {
       break;
     }
     send_packet({txbuf.data(), static_cast<std::size_t>(nw)});
+    sent += static_cast<std::size_t>(nw);
   }
   ngtcp2_conn_update_pkt_tx_time(conn, ts);
   arm_timer();
@@ -238,12 +313,13 @@ void Conn::Impl::arm_timer() {
   const auto expiry = ngtcp2_conn_get_expiry(conn);
   const auto now = timestamp();
   std::uint64_t ms = 0;
-  if (expiry > now) {
+  // Sending may have made room in a stream: its owner hears that at once, from on_timer().
+  if (events.empty() && expiry > now) {
     ms = (expiry - now + 999999) / 1000000;
   }
-  std::weak_ptr<bool> w = alive;
-  timer.start(std::chrono::milliseconds(ms), [this, w] {
-    if (auto a = w.lock(); a && *a) {
+  const auto alive = lifetime.watch();
+  timer.start(std::chrono::milliseconds(ms), [this, alive] {
+    if (alive) {
       on_timer();
     }
   });
@@ -332,8 +408,8 @@ void Conn::Impl::close_app(std::uint64_t code) {
     ngtcp2_path_storage ps;
     ngtcp2_path_storage_zero(&ps);
     ngtcp2_pkt_info pi{};
-    auto nw = ngtcp2_conn_write_connection_close(conn, &ps.path, &pi, txbuf.data(), txbuf.size(), &last_error,
-                                                 timestamp());
+    auto nw =
+        ngtcp2_conn_write_connection_close(conn, &ps.path, &pi, txbuf.data(), txbuf.size(), &last_error, timestamp());
     if (nw > 0) {
       send_packet({txbuf.data(), static_cast<std::size_t>(nw)});
     }
@@ -349,9 +425,9 @@ void Conn::Impl::finish(Errc e) {
   tunnel = false;
   timer.stop();
   dgram_queue.clear();
-  std::weak_ptr<bool> w = alive;
-  loop.post([this, w, e] {
-    if (auto a = w.lock(); a && *a && !notified) {
+  const auto alive = lifetime.watch();
+  loop.post([this, alive, e] {
+    if (alive && !notified) {
       notified = true;
       if (cb.on_closed) {
         cb.on_closed(e);

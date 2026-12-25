@@ -16,8 +16,8 @@
 
 namespace {
 
-using roommate::client::StreamCarrier;
 using roommate::client::StreamStack;
+using roommate::core::StreamCarrier;
 
 struct Carrier final : StreamCarrier {
   std::vector<std::int64_t> opened;
@@ -31,6 +31,9 @@ struct Carrier final : StreamCarrier {
     return next++;
   }
   bool write(std::int64_t, std::span<const std::uint8_t>) override { return accept_writes; }
+  void set_handlers(roommate::core::StreamHandlers) override {}
+  void accept(std::int64_t) override {}
+  void refuse(std::int64_t, int) override {}
   void finish(std::int64_t) override {}
   void reset(std::int64_t) override {}
   void consumed(std::int64_t, std::size_t) override {}

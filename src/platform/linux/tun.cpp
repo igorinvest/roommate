@@ -1,16 +1,16 @@
 #include "platform/linux/tun.hpp"
 
 #include <array>
-#include <functional>
 #include <cerrno>
 #include <cstring>
+#include <functional>
 #include <vector>
 
 #include <fcntl.h>
-#include <net/if.h>
 #include <linux/if_tun.h>
 #include <linux/netlink.h>
 #include <linux/rtnetlink.h>
+#include <net/if.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -200,9 +200,7 @@ core::Status add_route(const std::string& name, core::Ipv4Prefix dst) {
   return dev_route(RTM_NEWROUTE, NLM_F_CREATE | NLM_F_REPLACE, name, dst);
 }
 
-core::Status del_route(const std::string& name, core::Ipv4Prefix dst) {
-  return dev_route(RTM_DELROUTE, 0, name, dst);
-}
+core::Status del_route(const std::string& name, core::Ipv4Prefix dst) { return dev_route(RTM_DELROUTE, 0, name, dst); }
 
 core::Status block_ipv6(bool on) {
   if (::access("/proc/sys/net/ipv6", F_OK) != 0) {
@@ -232,7 +230,8 @@ core::Status block_ipv6(bool on) {
 
 namespace {
 
-std::vector<std::uint8_t> route_msg(std::uint16_t type, std::uint16_t flags, core::Ipv4Prefix dst, const RouteInfo& via) {
+std::vector<std::uint8_t> route_msg(std::uint16_t type, std::uint16_t flags, core::Ipv4Prefix dst,
+                                    const RouteInfo& via) {
   rtmsg r{};
   r.rtm_family = AF_INET;
   r.rtm_dst_len = dst.len;

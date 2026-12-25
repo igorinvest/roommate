@@ -8,11 +8,12 @@
 #include <string>
 #include <vector>
 
-#include "core/io/address.hpp"
-#include "core/wire/capsule.hpp"
 #include "core/base/errc.hpp"
+#include "core/io/address.hpp"
 #include "core/io/loop.hpp"
+#include "core/io/streams.hpp"
 #include "core/tunnel/tunnel.hpp"
+#include "core/wire/capsule.hpp"
 
 namespace roommate::core::quic {
 
@@ -55,16 +56,6 @@ struct ConnCallbacks {
   std::function<void(const std::string&)> on_cid_new;
   std::function<void(const std::string&)> on_cid_retired;
   std::function<void(Errc)> on_closed;
-
-  // TCP streams beside the tunnel: plain CONNECT a.b.c.d:port, one bidirectional stream each.
-  // Server: on_connect, then accept or refuse. Client: open, then on_connect_response.
-  // Received bytes count against the windows until stream_consumed().
-  std::function<void(std::int64_t, std::string_view)> on_connect;
-  std::function<void(std::int64_t, int)> on_connect_response;
-  std::function<void(std::int64_t, std::span<const std::uint8_t>)> on_stream_data;
-  std::function<void(std::int64_t)> on_stream_fin;
-  std::function<void(std::int64_t)> on_stream_closed;
-  std::function<void(std::int64_t)> on_stream_writable;
 };
 
 struct ConnStats {
@@ -83,7 +74,8 @@ struct Initial {
 Result<std::string> packet_dcid(std::span<const std::uint8_t> pkt);
 Result<Initial> parse_initial(std::span<const std::uint8_t> pkt);
 
-class Conn {
+// The tunnel, and as a StreamCarrier the TCP streams beside it, one bidirectional stream each.
+class Conn final : public StreamCarrier {
 public:
   struct ClientConfig {
     std::string sni;
@@ -107,7 +99,7 @@ public:
                                               ConnCallbacks cb);
   static Result<std::unique_ptr<Conn>> server(Loop& loop, std::shared_ptr<TlsContext> tls, ServerConfig cfg,
                                               ConnCallbacks cb);
-  ~Conn();
+  ~Conn() override;
   Conn(const Conn&) = delete;
   Conn& operator=(const Conn&) = delete;
 
@@ -117,14 +109,14 @@ public:
   bool send_datagram(std::span<const std::uint8_t> packet);
   void close();
 
-  Result<std::int64_t> open_stream(std::string_view authority);
-  void accept(std::int64_t id);
-  void refuse(std::int64_t id, int status);
-  // Always takes the bytes; false asks the caller to stop reading until on_stream_writable.
-  bool stream_write(std::int64_t id, std::span<const std::uint8_t> data);
-  void stream_finish(std::int64_t id);
-  void stream_reset(std::int64_t id);
-  void stream_consumed(std::int64_t id, std::size_t n);
+  void set_handlers(StreamHandlers handlers) override;
+  Result<StreamId> open(std::string_view authority) override;
+  void accept(StreamId id) override;
+  void refuse(StreamId id, int status) override;
+  bool write(StreamId id, std::span<const std::uint8_t> data) override;
+  void finish(StreamId id) override;
+  void reset(StreamId id) override;
+  void consumed(StreamId id, std::size_t n) override;
   std::size_t streams() const noexcept;
 
   bool closed() const noexcept;

@@ -74,8 +74,8 @@ struct WebSocketSettings {
 // TCP streams: CONNECT host:port over HTTP/2 inside the tunnel; the server opens the socket.
 struct StreamSettings {
   bool enabled = true;
-  unsigned max_streams = 256;         // open at once, per session
-  unsigned connect_rate = 100;        // new streams per second, per session (burst of the same size)
+  unsigned max_streams = 256;   // open at once, per session
+  unsigned connect_rate = 100;  // new streams per second, per session (burst of the same size)
   unsigned connect_timeout_ms = 10000;
   unsigned idle_timeout_s = 1800;
   bool operator==(const StreamSettings&) const = default;
@@ -94,6 +94,7 @@ struct ServerSettings {
   std::optional<QuicSettings> quic;
   std::optional<RealitySettings> reality;
   unsigned resume_window_s = 120;
+  unsigned max_devices = 10;  // sessions of one user at once
   RoutingMode routing = RoutingMode::full;
   PortRules ports;
   core::Ipv4Prefix fake_range{core::Ipv4{0xc6120000u}, 15};
@@ -103,6 +104,9 @@ struct ServerSettings {
   StreamSettings streams;
   // Told to each client after login, so that it can choose; unset: nothing is told.
   std::optional<core::proto::Ways> ways;
+
+  // The server's own address inside the tunnel.
+  core::Ipv4 gateway() const noexcept { return core::Ipv4{pool.network().value + 1}; }
   bool operator==(const ServerSettings&) const = default;
 };
 

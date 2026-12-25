@@ -8,6 +8,8 @@
 #include <string_view>
 
 #include "core/base/errc.hpp"
+#include "core/io/stream_window.hpp"
+#include "core/io/streams.hpp"
 
 namespace roommate::core::h2 {
 
@@ -44,24 +46,14 @@ struct Http2Callbacks {
   std::function<void(int status)> on_response;
   std::function<void(std::span<const std::uint8_t>)> on_body;
   std::function<void()> on_end;
-
-  // TCP streams: plain CONNECT host:port (RFC 9113 §8.5). The server answers each with accept() or
-  // refuse(). Data must be acknowledged with consumed() once it has left the receiver's buffers; that
-  // is what opens the peer's flow-control window again.
-  std::function<void(std::int32_t id, std::string_view authority)> on_connect;
-  std::function<void(std::int32_t id, int status)> on_connect_response;
-  std::function<void(std::int32_t id, std::span<const std::uint8_t>)> on_stream_data;
-  std::function<void(std::int32_t id)> on_stream_fin;
-  std::function<void(std::int32_t id)> on_stream_closed;
-  std::function<void(std::int32_t id)> on_stream_writable;
 };
 
 struct Http2Settings {
-  std::uint32_t window = 16u << 20;          // connection and tunnel stream
-  std::uint32_t stream_window = 1u << 20;    // each TCP stream
-  std::size_t max_queued = 4u << 20;         // tunnel: send() refuses above this
-  std::size_t stream_queued = 256u << 10;    // one TCP stream: write() asks to pause above this
-  std::size_t session_queued = 8u << 20;     // all TCP streams together
+  std::uint32_t window = 16u << 20;        // connection and tunnel stream
+  ReceiveLimits receive{};                 // TCP streams: bytes waiting for the receiver
+  std::size_t max_queued = 4u << 20;       // tunnel: send() refuses above this
+  std::size_t stream_queued = 256u << 10;  // one TCP stream: write() asks to pause above this,
+  std::size_t session_queued = 8u << 20;   // or above its share of this, which all of them divide
   std::uint32_t max_streams = 257;
   // Stream shaping: bytes of padding to send with a TCP stream's write number `index` of `n`
   // bytes. The padding is a padding capsule (padding_type) on the tunnel stream, queued with the data
@@ -70,11 +62,12 @@ struct Http2Settings {
   std::uint64_t padding_type = 0x2b7e5ad1;
 };
 
-class Http2Session {
+// The tunnel, and as a StreamCarrier the TCP streams beside it (plain CONNECT, RFC 9113 §8.5).
+class Http2Session final : public StreamCarrier {
 public:
   static Result<std::unique_ptr<Http2Session>> client(Http2Callbacks cb, Http2Request req, Http2Settings s = {});
   static Result<std::unique_ptr<Http2Session>> server(Http2Callbacks cb, Http2Settings s = {});
-  ~Http2Session();
+  ~Http2Session() override;
   Http2Session(const Http2Session&) = delete;
   Http2Session& operator=(const Http2Session&) = delete;
 
@@ -86,14 +79,14 @@ public:
   std::size_t queued() const noexcept;
   bool ended() const noexcept;
 
-  Result<std::int32_t> open(std::string_view authority);
-  void accept(std::int32_t id);
-  void refuse(std::int32_t id, int status);
-  // Always takes the bytes; false asks the caller to stop reading until on_stream_writable.
-  bool write(std::int32_t id, std::span<const std::uint8_t> data);
-  void finish(std::int32_t id);
-  void reset(std::int32_t id);
-  void consumed(std::int32_t id, std::size_t n);
+  void set_handlers(StreamHandlers handlers) override;
+  Result<StreamId> open(std::string_view authority) override;
+  void accept(StreamId id) override;
+  void refuse(StreamId id, int status) override;
+  bool write(StreamId id, std::span<const std::uint8_t> data) override;
+  void finish(StreamId id) override;
+  void reset(StreamId id) override;
+  void consumed(StreamId id, std::size_t n) override;
   std::size_t streams() const noexcept;
   std::size_t stream_bytes_queued() const noexcept;
 

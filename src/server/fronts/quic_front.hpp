@@ -6,13 +6,15 @@
 #include "core/base/errc.hpp"
 #include "core/wire/proto.hpp"
 #include "server/settings.hpp"
-#include "server/shard.hpp"
 
 namespace roommate::server {
 
+class ServerCore;
+struct Session;
+
 class QuicFront {
 public:
-  QuicFront(Shard& shard, QuicSettings settings);
+  QuicFront(ServerCore& server, QuicSettings settings);
   bool reload_certificate();
   ~QuicFront();
   core::Status listen();

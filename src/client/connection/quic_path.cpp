@@ -1,14 +1,12 @@
 #include "client/connection/quic_path.hpp"
 
-#include <netinet/in.h>
-
-#include "core/wire/auth.hpp"
 #include "core/base/base64.hpp"
+#include "core/wire/auth.hpp"
 
 namespace roommate::client {
 
-QuicPath::QuicPath(core::Loop& loop, std::function<void(int)> protect, Callbacks cb, StreamCallbacks streams)
-    : loop_(loop), protect_(std::move(protect)), cb_(std::move(cb)), streams_(std::move(streams)) {}
+QuicPath::QuicPath(core::Loop& loop, std::function<void(int)> protect, Callbacks cb)
+    : loop_(loop), protect_(std::move(protect)), cb_(std::move(cb)) {}
 
 QuicPath::~QuicPath() { drop(); }
 
@@ -39,11 +37,7 @@ bool QuicPath::start(const core::proto::UdpOffer& o, const QuicLogin& login) {
     tls_ = std::move(*t);
     pin_ = o.pin;
   }
-  sockaddr_in sa{};
-  sa.sin_family = AF_INET;
-  sa.sin_port = htons(ep.port);
-  sa.sin_addr.s_addr = htonl(ip.value);
-  const auto remote = core::Address::from(reinterpret_cast<const sockaddr*>(&sa), sizeof(sa));
+  const auto remote = core::Address::from(core::Endpoint{ip, ep.port});
   auto sock = core::UdpSocket::connect(
       loop_, remote,
       [this](std::span<const std::uint8_t> pkt, const core::Address& from) {
@@ -72,11 +66,6 @@ bool QuicPath::start(const core::proto::UdpOffer& o, const QuicLogin& login) {
   cb.on_capsule = [this](core::capsule::View v) { cb_.capsule(v); };
   cb.on_datagram = [this](std::span<const std::uint8_t> d) { cb_.datagram(d); };
   cb.on_closed = [this](core::Errc) { cb_.closed(); };
-  cb.on_connect_response = [this](std::int64_t id, int st) { streams_.on_response(id, st); };
-  cb.on_stream_data = [this](std::int64_t id, std::span<const std::uint8_t> d) { streams_.on_data(id, d); };
-  cb.on_stream_fin = [this](std::int64_t id) { streams_.on_fin(id); };
-  cb.on_stream_closed = [this](std::int64_t id) { streams_.on_closed(id); };
-  cb.on_stream_writable = [this](std::int64_t id) { streams_.on_writable(id); };
   streams_offered_ = o.streams;
   core::quic::Conn::ClientConfig cfg;
   cfg.sni = login.sni;
@@ -106,7 +95,7 @@ bool QuicPath::start(const core::proto::UdpOffer& o, const QuicLogin& login) {
 }
 
 void QuicPath::close() {
-  streams_.on_gone();
+  cb_.gone();
   pipe_.reset();
   if (conn_) {
     conn_->close();
@@ -116,7 +105,7 @@ void QuicPath::close() {
 }
 
 void QuicPath::drop() {
-  streams_.on_gone();
+  cb_.gone();
   pipe_.reset();
   conn_.reset();
   udp_.reset();

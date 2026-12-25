@@ -4,6 +4,7 @@
 #include <functional>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <variant>
 
 namespace roommate::log {
@@ -16,8 +17,6 @@ enum class Event : std::uint16_t {
   tun_opened = 3,
   tun_read_error = 4,
   tun_write_error = 5,
-  shard_started = 6,
-  shard_stopped = 7,
   setup_failed = 8,
   packet_dropped = 9,
   session_started = 20,
@@ -38,6 +37,7 @@ enum class Event : std::uint16_t {
   certificate_reloaded = 35,
   certificate_reload_failed = 36,
   session_revoked = 37,
+  device_limit = 38,
   client_connecting = 40,
   client_connected = 41,
   client_disconnected = 42,
@@ -60,7 +60,6 @@ enum class Field : std::uint8_t {
   bytes = 4,
   addr = 5,
   port = 6,
-  shard = 7,
   session = 8,
   transport = 9,
   reason = 10,
@@ -84,6 +83,11 @@ enum class Field : std::uint8_t {
 struct LogField {
   Field key;
   std::variant<std::int64_t, std::string_view> value;
+
+  template <typename T>
+    requires std::is_integral_v<T> || std::is_enum_v<T>
+  LogField(Field k, T number) : key(k), value(static_cast<std::int64_t>(number)) {}
+  LogField(Field k, std::string_view text) : key(k), value(text) {}
 };
 
 using LogSink = std::function<void(Level, Event, std::span<const LogField>)>;

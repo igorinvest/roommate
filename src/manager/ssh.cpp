@@ -15,7 +15,7 @@
 #include <mutex>
 #include <span>
 
-#include "keys.hpp"
+#include "manager/keys.hpp"
 
 namespace roommate::manager {
 
@@ -152,8 +152,8 @@ SshSession::SshSession(std::unique_ptr<Impl> impl, std::string fingerprint)
 SshSession::~SshSession() = default;
 
 std::expected<std::unique_ptr<SshSession>, SshError> SshSession::open(const Target& target, const Credentials& creds,
-                                                                const std::string& pinned,
-                                                                std::chrono::seconds timeout) {
+                                                                      const std::string& pinned,
+                                                                      std::chrono::seconds timeout) {
   init_once();
   const auto deadline = Clock::now() + timeout;
   auto fd = dial(target, deadline);
@@ -177,10 +177,10 @@ std::expected<std::unique_ptr<SshSession>, SshError> SshSession::open(const Targ
   }
   const auto fingerprint = fingerprint_of_hash(std::span<const std::uint8_t>(hash, 32));
   if (!pinned.empty() && fingerprint != pinned) {
-    return std::unexpected(SshError{
-        SshFail::host_key_changed,
-        "the server's identity changed: expected " + pinned + ", got " + fingerprint +
-            ". The server was reinstalled, or someone is between this device and the server."});
+    return std::unexpected(
+        SshError{SshFail::host_key_changed,
+                 "the server's identity changed: expected " + pinned + ", got " + fingerprint +
+                     ". The server was reinstalled, or someone is between this device and the server."});
   }
   const auto user_len = static_cast<unsigned int>(target.user.size());
   const char* methods = libssh2_userauth_list(impl->s, target.user.c_str(), user_len);
@@ -188,8 +188,8 @@ std::expected<std::unique_ptr<SshSession>, SshError> SshSession::open(const Targ
     return std::unexpected(SshError{SshFail::refused, "the server closed the login: " + session_error(impl->s)});
   }
   if (methods != nullptr && std::strstr(methods, "publickey") == nullptr) {
-    return std::unexpected(SshError{SshFail::refused, "the server takes no keys for " + target.user +
-                                                          ", only: " + methods});
+    return std::unexpected(
+        SshError{SshFail::refused, "the server takes no keys for " + target.user + ", only: " + methods});
   }
   libssh2_session_set_timeout(impl->s, static_cast<long>(std::max(ms_left(deadline), 1)));
   int rc = 0;
@@ -217,7 +217,7 @@ std::expected<std::unique_ptr<SshSession>, SshError> SshSession::open(const Targ
 }
 
 std::expected<Output, SshError> SshSession::run(const std::string& command, std::string_view input,
-                                             std::chrono::seconds limit) {
+                                                std::chrono::seconds limit) {
   if (dead_) {
     return std::unexpected(SshError{SshFail::closed, "the connection is closed"});
   }

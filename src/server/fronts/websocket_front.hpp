@@ -3,13 +3,14 @@
 #include <memory>
 
 #include "core/base/errc.hpp"
-#include "server/shard.hpp"
 
 namespace roommate::server {
 
+class ServerCore;
+
 class WebSocketFront {
 public:
-  explicit WebSocketFront(Shard& shard);
+  explicit WebSocketFront(ServerCore& server);
   ~WebSocketFront();
   core::Status listen();
   void close();

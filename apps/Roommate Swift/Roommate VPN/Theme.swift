@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Roommate's own colours and shapes: the same in every macOS appearance, adjusted for dark mode.
 enum Theme {
-    /// The client colour (#219E78), the same as the logo files in docs/brand (tools/brand.py).
+    /// The client colour (#219E78), the same as the logo files in docs/brand.
     static let on = Color(red: 0x21 / 255, green: 0x9E / 255, blue: 0x78 / 255)
     static let busy = Color(red: 0.93, green: 0.62, blue: 0.20)
     static let offTrack = Color.secondary.opacity(0.25)

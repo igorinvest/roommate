@@ -12,13 +12,13 @@
 #include <string_view>
 #include <vector>
 
-#include "messages.hpp"
 #include "client/client.hpp"
-#include "client/profile/profile.hpp"
 #include "client/connection/ws_client.hpp"
 #include "client/profile/import_link.hpp"
+#include "client/profile/profile.hpp"
 #include "core/base/ranges.hpp"
 #include "core/tunnel/shaping.hpp"
+#include "messages.hpp"
 
 #if TARGET_OS_OSX
 #include "platform/macos/dns.hpp"
@@ -58,11 +58,21 @@ public:
     out_ += '"';
     for (const char c : s) {
       switch (c) {
-        case '"': out_ += "\\\""; break;
-        case '\\': out_ += "\\\\"; break;
-        case '\n': out_ += "\\n"; break;
-        case '\r': out_ += "\\r"; break;
-        case '\t': out_ += "\\t"; break;
+        case '"':
+          out_ += "\\\"";
+          break;
+        case '\\':
+          out_ += "\\\\";
+          break;
+        case '\n':
+          out_ += "\\n";
+          break;
+        case '\r':
+          out_ += "\\r";
+          break;
+        case '\t':
+          out_ += "\\t";
+          break;
         default:
           if (static_cast<unsigned char>(c) < 0x20) {
             char b[8];
@@ -128,12 +138,23 @@ private:
 std::string profile_error_text(const client::ProfileError& e) {
   std::string what;
   switch (e.problem) {
-    case client::ProfileProblem::syntax: return "the profile is not valid TOML (line " + std::to_string(e.line) + ")";
-    case client::ProfileProblem::required: what = "is missing"; break;
-    case client::ProfileProblem::wrong_type: what = "has the wrong type"; break;
-    case client::ProfileProblem::out_of_range: what = "is out of range"; break;
-    case client::ProfileProblem::not_a_choice: what = "is not one of the allowed values"; break;
-    case client::ProfileProblem::bad_format: what = "is malformed"; break;
+    case client::ProfileProblem::syntax:
+      return "the profile is not valid TOML (line " + std::to_string(e.line) + ")";
+    case client::ProfileProblem::required:
+      what = "is missing";
+      break;
+    case client::ProfileProblem::wrong_type:
+      what = "has the wrong type";
+      break;
+    case client::ProfileProblem::out_of_range:
+      what = "is out of range";
+      break;
+    case client::ProfileProblem::not_a_choice:
+      what = "is not one of the allowed values";
+      break;
+    case client::ProfileProblem::bad_format:
+      what = "is malformed";
+      break;
   }
   return "the profile's \"" + e.key + "\" " + what;
 }
@@ -195,7 +216,7 @@ std::vector<core::Ipv4> resolvers() {
   return roommate::platform::mac::DnsOverride::system_servers("roommate-ne");
 #else
   std::vector<core::Ipv4> out;
-  struct __res_state st {};
+  struct __res_state st{};
   if (res_ninit(&st) != 0) {
     return out;
   }
@@ -298,10 +319,14 @@ private:
 
 const char* state_name(client::ClientState s) {
   switch (s) {
-    case client::ClientState::connecting: return "connecting";
-    case client::ClientState::connected: return "connected";
-    case client::ClientState::reconnecting: return "reconnecting";
-    case client::ClientState::stopped: return "stopped";
+    case client::ClientState::connecting:
+      return "connecting";
+    case client::ClientState::connected:
+      return "connected";
+    case client::ClientState::reconnecting:
+      return "reconnecting";
+    case client::ClientState::stopped:
+      return "stopped";
   }
   return "stopped";
 }
@@ -408,8 +433,7 @@ char* rm_import_link_parse(const char* link, char** error) {
   return dup(*text);
 }
 
-rm_tunnel* rm_tunnel_create(const char* profile_text, const rm_options* options, rm_callbacks callbacks,
-                            char** error) {
+rm_tunnel* rm_tunnel_create(const char* profile_text, const rm_options* options, rm_callbacks callbacks, char** error) {
   auto p = client::parse_profile(profile_text != nullptr ? profile_text : "");
   if (!p) {
     set(error, profile_error_text(p.error()));
@@ -561,6 +585,12 @@ void rm_tunnel_network_changed(rm_tunnel* t) {
   }
 }
 
+void rm_tunnel_woke(rm_tunnel* t) {
+  if (t != nullptr) {
+    t->client->woke();
+  }
+}
+
 void rm_tunnel_free(rm_tunnel* t) { delete t; }
 
 const char* rm_error_text(int code) {
@@ -574,5 +604,4 @@ const char* rm_error_text(int code) {
 int rm_error_is_login(int code) { return code == static_cast<int>(core::Errc::auth_failed) ? 1 : 0; }
 
 void rm_string_free(char* s) { std::free(s); }
-
 }

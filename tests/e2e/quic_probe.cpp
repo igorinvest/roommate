@@ -7,9 +7,9 @@
 
 #include "core/base/crypto.hpp"
 #include "core/io/loop.hpp"
+#include "core/io/udp.hpp"
 #include "core/quic/quic.hpp"
 #include "server/fronts/quic_token.hpp"
-#include "core/io/udp.hpp"
 
 using namespace roommate::core;
 namespace quic_token = roommate::server::quic_token;
@@ -39,7 +39,7 @@ int main(int argc, char** argv) {
   if (mode == "forged") {
     quic_token::Key key = crypto::random_array<quic_token::key_size>();
     auth::SessionId sid = crypto::random_array<auth::session_id_size>();
-    token = quic_token::mint(key, 0, sid, 4102444800);
+    token = quic_token::mint(key, sid, 4102444800);
   } else if (mode != "none") {
     return 2;
   }

@@ -3,7 +3,10 @@
 #include <condition_variable>
 #include <deque>
 #include <functional>
+#include <map>
+#include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
 
 namespace roommate::manager {
@@ -11,7 +14,7 @@ namespace roommate::manager {
 // One thread per server, so a server's commands run one after another (an SSH session is not
 // shared between threads) while servers work side by side.
 class Worker {
- public:
+public:
   Worker() : thread_([this] { loop(); }) {}
   ~Worker() {
     {
@@ -29,7 +32,7 @@ class Worker {
     cv_.notify_one();
   }
 
- private:
+private:
   void loop() {
     for (;;) {
       std::function<void()> job;
@@ -50,6 +53,32 @@ class Worker {
   std::deque<std::function<void()>> jobs_;
   bool stop_ = false;
   std::thread thread_;
+};
+
+// The workers by name, each made at its first job.
+class Workers {
+public:
+  ~Workers() { finish(); }
+  void post(const std::string& name, std::function<void()> job) {
+    std::lock_guard l(m_);
+    auto& worker = by_name_[name];
+    if (!worker) {
+      worker = std::make_unique<Worker>();
+    }
+    worker->post(std::move(job));
+  }
+  // Waits for all jobs. They may post more meanwhile, so the lock is not held.
+  void finish() {
+    std::map<std::string, std::unique_ptr<Worker>> all;
+    {
+      std::lock_guard l(m_);
+      all.swap(by_name_);
+    }
+  }
+
+private:
+  std::mutex m_;
+  std::map<std::string, std::unique_ptr<Worker>> by_name_;
 };
 
 }

@@ -246,7 +246,7 @@ stop_server
 in_front() {
   website reality.enabled false websocket.enabled true websocket.certificate web-server websocket.domain "$SNI" \
     websocket.listen "unix:$STATE_DIR/ws.sock" quic.enabled false || return 1
-  roommated_at config list --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["website"]["nginx"])' >"$SETUP/lines" &&
+  roommated_at config list --json | jq -er .website.nginx >"$SETUP/lines" &&
     grep -q 'proxy_pass' "$SETUP/lines"
 }
 check website.own_site_in_front_gives_the_lines in_front

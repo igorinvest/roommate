@@ -11,23 +11,35 @@ namespace {
 
 const char* key_name(roommate::server::CertificateKey k) {
   switch (k) {
-    case roommate::server::CertificateKey::ec_p256: return "ECDSA P-256";
-    case roommate::server::CertificateKey::ec_p384: return "ECDSA P-384";
-    case roommate::server::CertificateKey::rsa2048: return "RSA 2048";
-    case roommate::server::CertificateKey::rsa3072: return "RSA 3072";
-    case roommate::server::CertificateKey::rsa4096: return "RSA 4096";
-    case roommate::server::CertificateKey::ed25519: return "Ed25519";
-    default: return "unknown";
+    case roommate::server::CertificateKey::ec_p256:
+      return "ECDSA P-256";
+    case roommate::server::CertificateKey::ec_p384:
+      return "ECDSA P-384";
+    case roommate::server::CertificateKey::rsa2048:
+      return "RSA 2048";
+    case roommate::server::CertificateKey::rsa3072:
+      return "RSA 3072";
+    case roommate::server::CertificateKey::rsa4096:
+      return "RSA 4096";
+    case roommate::server::CertificateKey::ed25519:
+      return "Ed25519";
+    default:
+      return "unknown";
   }
 }
 
 const char* group_name(std::uint16_t g) {
   switch (g) {
-    case 0x11ec: return "X25519MLKEM768";
-    case 0x001d: return "X25519";
-    case 0x0017: return "P-256";
-    case 0x0018: return "P-384";
-    default: return "other";
+    case 0x11ec:
+      return "X25519MLKEM768";
+    case 0x001d:
+      return "X25519";
+    case 0x0017:
+      return "P-256";
+    case 0x0018:
+      return "P-384";
+    default:
+      return "other";
   }
 }
 

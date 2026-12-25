@@ -5,6 +5,7 @@
 //   stream_probe SERVER SNI PUB SHORT_ID TOKEN SECRET get TARGET PATH       "STATUS BYTES SHA256" of the body
 //   stream_probe SERVER SNI PUB SHORT_ID TOKEN SECRET many N TARGET PATH    one "STATUS BYTES SHA256" per stream
 //   stream_probe SERVER SNI PUB SHORT_ID TOKEN SECRET hold N TARGET         "ok A refused B" with streams held
+//   stream_probe SERVER SNI PUB SHORT_ID TOKEN SECRET stay SECONDS          "connected", then stays logged in
 //
 // The first line is always "streams true|false" from the login reply. Exit 3 if the login fails, 4 on
 // timeout.
@@ -16,14 +17,15 @@
 #include <string>
 #include <vector>
 
-#include "core/wire/auth.hpp"
+#include "client/connection/ws_client.hpp"
 #include "core/base/base64.hpp"
 #include "core/base/crypto.hpp"
-#include "core/io/loop.hpp"
-#include "core/wire/proto.hpp"
-#include "core/reality/reality.hpp"
 #include "core/base/text.hpp"
-#include "client/connection/ws_client.hpp"
+#include "core/io/loop.hpp"
+#include "core/io/streams.hpp"
+#include "core/reality/reality.hpp"
+#include "core/wire/auth.hpp"
+#include "core/wire/proto.hpp"
 
 using namespace roommate;
 namespace proto = core::proto;
@@ -74,7 +76,7 @@ int main(int argc, char** argv) {
   }
   std::unique_ptr<client::WsClient> ws;
 
-  std::map<std::int32_t, std::size_t> index;
+  std::map<core::StreamId, std::size_t> index;
   std::vector<Get> gets;
   std::size_t finished = 0;
   std::string request;
@@ -93,8 +95,8 @@ int main(int argc, char** argv) {
         for (auto& g : gets) {
           const std::string text(g.data.begin(), g.data.end());
           const auto head = text.find("\r\n\r\n");
-          const auto body = head == std::string::npos ? std::span<const std::uint8_t>{}
-                                                      : std::span(g.data).subspan(head + 4);
+          const auto body =
+              head == std::string::npos ? std::span<const std::uint8_t>{} : std::span(g.data).subspan(head + 4);
           std::printf("%d %zu %s\n", g.status, body.size(), core::hex_encode(core::crypto::sha256(body)).c_str());
         }
       }
@@ -104,7 +106,7 @@ int main(int argc, char** argv) {
   auto open_all = [&](const std::vector<std::string>& targets) {
     gets.resize(targets.size());
     for (std::size_t i = 0; i < targets.size(); ++i) {
-      auto id = ws->open_stream(targets[i]);
+      auto id = ws->streams()->open(targets[i]);
       if (!id) {
         gets[i].status = -1;
         finish_one(i);
@@ -112,12 +114,22 @@ int main(int argc, char** argv) {
       }
       index[*id] = i;
       if (!request.empty()) {
-        ws->stream_write(*id, core::crypto::bytes(request));
-        ws->stream_finish(*id);
+        ws->streams()->write(*id, core::crypto::bytes(request));
+        ws->streams()->finish(*id);
       }
     }
   };
+  core::Timer stay(lp);
   auto run_command = [&] {
+    if (cmd == "stay") {
+      std::printf("connected\n");
+      std::fflush(stdout);
+      stay.start(std::chrono::seconds(std::atoi(args[0].c_str())), [&] {
+        rc = 0;
+        lp.stop();
+      });
+      return;
+    }
     if (cmd == "status") {
       open_all(args);
     } else if (cmd == "get" && args.size() == 2) {
@@ -136,7 +148,11 @@ int main(int argc, char** argv) {
   };
 
   client::WsClient::Callbacks cb;
-  cb.on_open = [&] { ws->send_text(proto::encode(proto::Connect{token, std::nullopt})); };
+  core::StreamHandlers handlers;
+  cb.on_open = [&] {
+    ws->streams()->set_handlers(handlers);
+    ws->send_text(proto::encode(proto::Connect{token, std::nullopt}));
+  };
   cb.on_text = [&](std::string_view text) {
     auto m = proto::decode(text);
     if (!m) {
@@ -147,11 +163,13 @@ int main(int argc, char** argv) {
       if (!nonce) {
         return;
       }
-      ws->send_text(proto::encode(proto::Auth{core::base64::encode(core::auth::login_proof(*secret, *nonce, token), true)}));
+      ws->send_text(
+          proto::encode(proto::Auth{core::base64::encode(core::auth::login_proof(*secret, *nonce, token), true)}));
     } else if (auto* s = std::get_if<proto::SessionInfo>(&*m)) {
       std::printf("streams %s\n", s->streams ? "true" : "false");
       run_command();
-    } else if (std::holds_alternative<proto::ErrorMessage>(*m)) {
+    } else if (auto* e = std::get_if<proto::ErrorMessage>(&*m)) {
+      std::printf("error %u\n", static_cast<unsigned>(e->code));
       rc = 3;
       lp.stop();
     }
@@ -159,8 +177,7 @@ int main(int argc, char** argv) {
   cb.on_close = [&](client::WsClose, int) { lp.stop(); };
   ws = std::make_unique<client::WsClient>(lp, target, std::move(cb));
 
-  client::WsClient::StreamCallbacks scb;
-  scb.on_response = [&](std::int32_t id, int status) {
+  handlers.on_response = [&](core::StreamId id, int status) {
     auto it = index.find(id);
     if (it == index.end()) {
       return;
@@ -179,18 +196,17 @@ int main(int argc, char** argv) {
       }
     }
   };
-  scb.on_data = [&](std::int32_t id, std::span<const std::uint8_t> d) {
+  handlers.on_data = [&](core::StreamId id, std::span<const std::uint8_t> d) {
     if (auto it = index.find(id); it != index.end()) {
       gets[it->second].data.insert(gets[it->second].data.end(), d.begin(), d.end());
     }
-    ws->stream_consumed(id, d.size());
+    ws->streams()->consumed(id, d.size());
   };
-  scb.on_closed = [&](std::int32_t id) {
+  handlers.on_closed = [&](core::StreamId id) {
     if (auto it = index.find(id); it != index.end()) {
       finish_one(it->second);
     }
   };
-  ws->set_stream_callbacks(std::move(scb));
   if (!ws->connect(*server)) {
     return 2;
   }

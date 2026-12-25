@@ -37,7 +37,8 @@ void Poll::stop() {
   }
   state_->cb = nullptr;
   uv_poll_stop(&state_->handle);
-  uv_close(reinterpret_cast<uv_handle_t*>(&state_->handle), [](uv_handle_t* h) { delete static_cast<State*>(h->data); });
+  uv_close(reinterpret_cast<uv_handle_t*>(&state_->handle),
+           [](uv_handle_t* h) { delete static_cast<State*>(h->data); });
   state_ = nullptr;
 }
 

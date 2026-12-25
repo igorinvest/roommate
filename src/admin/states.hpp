@@ -25,7 +25,7 @@ enum class SiteKind : std::uint8_t { own, other, none };
 
 enum class RefreshResult : std::uint8_t {
   updated,
-  failed,     // nothing usable came back
+  failed,  // nothing usable came back
   too_many,
   held_back,  // changed too much
 };

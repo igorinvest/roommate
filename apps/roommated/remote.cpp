@@ -11,12 +11,11 @@ namespace {
 bool limited = false;
 
 constexpr std::array<std::string_view, 10> path_settings{
-    "websocket.listen", "websocket.cert",     "websocket.key",   "routing.catalog",
-    "routing.ranges",   "routing.sources_ca", "server.users", "server.control", "server.usage",
-    "server.certificate"};
+    "websocket.listen",   "websocket.cert", "websocket.key",  "routing.catalog", "routing.ranges",
+    "routing.sources_ca", "server.users",   "server.control", "server.usage",    "server.certificate"};
 
-constexpr std::array<std::string_view, 8> commands{"user",  "config", "catalog", "status",   "selftest",
-                                                    "setup", "reload", "restart"};
+constexpr std::array<std::string_view, 8> commands{"user",     "config", "catalog", "status",
+                                                   "selftest", "setup",  "reload",  "restart"};
 
 }
 

@@ -151,3 +151,48 @@ TEST(Packet, DestinationPortOfTcpAndUdp) {
   EXPECT_FALSE(packet::dst_port_v4(icmp));
   EXPECT_FALSE(packet::dst_port_v4(std::span(udp).first(22)));
 }
+
+TEST(Packet, RefusalResetsTcp) {
+  auto syn = tcp_packet();
+  syn[32] = 0x50;
+  syn[33] = 0x02;
+  std::fill(syn.begin() + 24, syn.begin() + 32, std::uint8_t{0});
+  syn[27] = 9;
+  const auto r = packet::refusal_v4(syn);
+  ASSERT_EQ(r.size(), 40u);
+  EXPECT_TRUE(ip_ok(r) && l4_ok(r));
+  EXPECT_EQ(packet::src_v4(r), packet::dst_v4(syn));
+  EXPECT_EQ(packet::dst_v4(r), packet::src_v4(syn));
+  EXPECT_EQ(r[33], 0x14);
+  EXPECT_EQ(r[31], 9 + (syn.size() - 40) + 1);
+  // On a connection that was open, the reset carries the number the app expects.
+  syn[33] = 0x10;
+  syn[31] = 77;
+  const auto open = packet::refusal_v4(syn);
+  EXPECT_EQ(open[33], 0x04);
+  EXPECT_EQ(open[27], 77);
+  EXPECT_TRUE(l4_ok(open));
+}
+
+TEST(Packet, RefusalForUdpQuotesThePacket) {
+  const auto u = packet::build_udp_v4(A("10.66.0.2"), 40000, A("198.18.0.7"), 443, std::vector<std::uint8_t>(64, 1));
+  const auto r = packet::refusal_v4(u);
+  ASSERT_EQ(r.size(), 56u);
+  EXPECT_TRUE(ip_ok(r));
+  EXPECT_EQ(full_sum(std::span(r).subspan(20)), 0xffff);
+  EXPECT_EQ(r[9], packet::proto_icmp);
+  EXPECT_EQ(r[20], 3);
+  EXPECT_EQ(r[21], 3);
+  EXPECT_TRUE(std::equal(u.begin(), u.begin() + 28, r.begin() + 28));
+}
+
+TEST(Packet, ARefusalOrAFragmentIsNotRefused) {
+  auto p = tcp_packet();
+  p[33] = 0x04;
+  EXPECT_TRUE(packet::refusal_v4(p).empty());
+  auto u = packet::build_udp_v4(A("10.66.0.2"), 1, A("198.18.0.7"), 2, std::vector<std::uint8_t>(16, 1));
+  EXPECT_TRUE(packet::refusal_v4(packet::refusal_v4(u)).empty());
+  u[7] = 8;
+  EXPECT_TRUE(packet::refusal_v4(u).empty());
+  EXPECT_TRUE(packet::refusal_v4(std::span(u).first(12)).empty());
+}

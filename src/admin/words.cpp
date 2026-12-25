@@ -49,7 +49,8 @@ std::expected<std::vector<std::string>, std::string> split_command(std::string_v
 
 std::string quote(std::string_view word) {
   const bool plain = !word.empty() && word.find_first_not_of(
-      "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./=:@,+") == std::string_view::npos;
+                                          "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./=:@,+") ==
+                                          std::string_view::npos;
   if (plain) {
     return std::string(word);
   }
@@ -78,8 +79,7 @@ std::string command_line(const std::vector<std::string>& words) {
 namespace {
 
 bool name_char(char c) {
-  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' ||
-         c == '-';
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
 }
 
 }

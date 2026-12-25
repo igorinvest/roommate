@@ -1,6 +1,24 @@
+#include "callbacks.hpp"
 #include "conn_impl.hpp"
 
+#include "core/base/varint.hpp"
+
 namespace roommate::core::quic {
+
+namespace {
+
+int parse_status(std::string_view value) {
+  int status = 0;
+  for (char c : value) {
+    if (c < '0' || c > '9') {
+      return 0;
+    }
+    status = status * 10 + (c - '0');
+  }
+  return status;
+}
+
+}
 
 Status Conn::Impl::setup_h3() {
   if (h3 != nullptr) {
@@ -9,16 +27,7 @@ Status Conn::Impl::setup_h3() {
   if (ngtcp2_conn_get_streams_uni_left(conn) < 3) {
     return fail(Errc::quic);
   }
-  nghttp3_callbacks c{};
-  c.acked_stream_data = h3_acked_stream_data;
-  c.recv_data = h3_recv_data;
-  c.deferred_consume = h3_deferred_consume;
-  c.recv_header = h3_recv_header;
-  c.end_headers = h3_end_headers;
-  c.end_stream = h3_end_stream;
-  c.stop_sending = h3_stop_sending;
-  c.reset_stream = h3_reset_stream;
-  c.rand = h3_rand;
+  const nghttp3_callbacks c = h3_callbacks();
 
   nghttp3_settings s;
   nghttp3_settings_default(&s);
@@ -28,8 +37,8 @@ Status Conn::Impl::setup_h3() {
   s.qpack_blocked_streams = 0;
 
   const nghttp3_mem* mem = nghttp3_mem_default();
-  const int rv = is_server ? nghttp3_conn_server_new(&h3, &c, &s, mem, this)
-                           : nghttp3_conn_client_new(&h3, &c, &s, mem, this);
+  const int rv =
+      is_server ? nghttp3_conn_server_new(&h3, &c, &s, mem, this) : nghttp3_conn_client_new(&h3, &c, &s, mem, this);
   if (rv != 0) {
     return fail(Errc::quic);
   }
@@ -56,11 +65,11 @@ Status Conn::Impl::submit_request() {
     return fail(Errc::quic);
   }
   const std::array<nghttp3_nv, 7> nva = {
-      make_nv(":method", "CONNECT"),     make_nv(":protocol", r.protocol), make_nv(":scheme", "https"),
+      make_nv(":method", "CONNECT"),      make_nv(":protocol", r.protocol), make_nv(":scheme", "https"),
       make_nv(":authority", r.authority), make_nv(":path", r.path),         make_nv("capsule-protocol", "?1"),
       make_nv(session_header, r.session),
   };
-  nghttp3_data_reader dr{h3_read_data};
+  const nghttp3_data_reader dr = body_reader();
   if (nghttp3_conn_submit_request(h3, stream_id, nva.data(), nva.size(), &dr, nullptr) != 0) {
     return fail(Errc::quic);
   }
@@ -68,13 +77,128 @@ Status Conn::Impl::submit_request() {
   return {};
 }
 
+bool Conn::Impl::on_stream_bytes(std::int64_t sid, std::span<const std::uint8_t> data, bool fin) {
+  if (h3 == nullptr) {
+    return true;
+  }
+  const auto n = nghttp3_conn_read_stream2(h3, sid, data.data(), data.size(), fin, ngtcp2_conn_get_timestamp(conn));
+  if (n < 0) {
+    ngtcp2_ccerr_set_application_error(&last_error, nghttp3_err_infer_quic_app_error_code(static_cast<int>(n)), nullptr,
+                                       0);
+    return false;
+  }
+  consume(sid, static_cast<std::size_t>(n));
+  return true;
+}
+
+bool Conn::Impl::on_stream_acked(std::int64_t sid, std::uint64_t n) {
+  return h3 == nullptr || nghttp3_conn_add_ack_offset(h3, sid, n) == 0;
+}
+
+bool Conn::Impl::on_stream_closed(std::int64_t sid, std::uint64_t code) {
+  if (h3 == nullptr) {
+    return true;
+  }
+  const int rv = nghttp3_conn_close_stream(h3, sid, code);
+  if (rv != 0 && rv != NGHTTP3_ERR_STREAM_NOT_FOUND) {
+    return false;
+  }
+  on_tcp_closed(sid);
+  heads.erase(sid);
+  if (is_server && (sid & 0x3) == 0 && sid != stream_id) {
+    ngtcp2_conn_extend_max_streams_bidi(conn, 1);
+  }
+  if (sid == stream_id) {
+    close_app(NGHTTP3_H3_NO_ERROR);
+  }
+  return true;
+}
+
+bool Conn::Impl::on_stream_reset(std::int64_t sid) {
+  return h3 == nullptr || nghttp3_conn_shutdown_stream_read(h3, sid) == 0;
+}
+
+bool Conn::Impl::on_stream_room(std::int64_t sid) { return h3 == nullptr || nghttp3_conn_unblock_stream(h3, sid) == 0; }
+
+void Conn::Impl::on_max_streams(std::uint64_t max) {
+  if (h3 != nullptr) {
+    nghttp3_conn_set_max_client_streams_bidi(h3, max);
+  }
+}
+
+bool Conn::Impl::stop_reading(std::int64_t sid, std::uint64_t code) {
+  return ngtcp2_conn_shutdown_stream_read(conn, 0, sid, code) == 0;
+}
+
+bool Conn::Impl::stop_writing(std::int64_t sid, std::uint64_t code) {
+  return ngtcp2_conn_shutdown_stream_write(conn, 0, sid, code) == 0;
+}
+
+void Conn::Impl::on_header(std::int64_t sid, std::int32_t token, std::string_view name, std::string_view value) {
+  const bool known = sid == stream_id || tcp.contains(sid);
+  if (!is_server) {
+    if (known && token == NGHTTP3_QPACK_TOKEN__STATUS) {
+      (sid == stream_id ? status : tcp[sid].status) = parse_status(value);
+    }
+    return;
+  }
+  if (known) {
+    return;  // trailers
+  }
+  auto& r = heads[sid];
+  switch (token) {
+    case NGHTTP3_QPACK_TOKEN__METHOD:
+      r.method = value;
+      break;
+    case NGHTTP3_QPACK_TOKEN__PROTOCOL:
+      r.protocol = value;
+      break;
+    case NGHTTP3_QPACK_TOKEN__SCHEME:
+      r.scheme = value;
+      break;
+    case NGHTTP3_QPACK_TOKEN__AUTHORITY:
+      r.authority = value;
+      break;
+    case NGHTTP3_QPACK_TOKEN__PATH:
+      r.path = value;
+      break;
+    default:
+      if (name == session_header) {
+        r.session = value;
+      }
+  }
+}
+
+void Conn::Impl::on_h3_data(std::int64_t sid, std::span<const std::uint8_t> data) {
+  if (sid != stream_id) {
+    on_tcp_data(sid, data);
+    return;
+  }
+  consume(sid, data.size());
+  if (tunnel) {
+    on_rx_data(data);
+  }
+}
+
+void Conn::Impl::on_h3_acked(std::int64_t sid, std::uint64_t n) {
+  if (sid == stream_id) {
+    on_body_acked(n);
+  } else {
+    on_tcp_acked(sid, n);
+  }
+}
+
+nghttp3_ssize Conn::Impl::read(std::int64_t sid, nghttp3_vec* vec, std::size_t veccnt, std::uint32_t* pflags) {
+  return sid == stream_id ? read_body(vec, veccnt, pflags) : read_tcp(sid, vec, veccnt, pflags);
+}
+
 void Conn::Impl::on_end_headers() {
   if (is_server) {
     if (body_started) {
       return;
     }
-    const bool ok = req.method == "CONNECT" && req.protocol == connect_ip_protocol && cb.on_request &&
-                    cb.on_request(req);
+    const bool ok =
+        req.method == "CONNECT" && req.protocol == connect_ip_protocol && cb.on_request && cb.on_request(req);
     if (closed) {
       return;
     }
@@ -83,7 +207,7 @@ void Conn::Impl::on_end_headers() {
       return;
     }
     const std::array<nghttp3_nv, 2> nva = {make_nv(":status", "200"), make_nv("capsule-protocol", "?1")};
-    nghttp3_data_reader dr{h3_read_data};
+    const nghttp3_data_reader dr = body_reader();
     if (nghttp3_conn_submit_response(h3, stream_id, nva.data(), nva.size(), &dr) != 0) {
       fail_conn(NGTCP2_ERR_INTERNAL);
       return;

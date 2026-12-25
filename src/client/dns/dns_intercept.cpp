@@ -1,7 +1,6 @@
 #include "client/dns/dns_intercept.hpp"
 
 #include <arpa/inet.h>
-#include <netinet/in.h>
 
 #include "core/dns/dns.hpp"
 #include "core/io/udp.hpp"
@@ -26,9 +25,9 @@ struct DnsIntercept::Pending {
 
 DnsIntercept::DnsIntercept(core::Loop& loop, std::function<void(int)> protect,
                            std::function<void(std::span<const std::uint8_t>)> to_tun)
-    : loop_(loop), protect_(std::move(protect)), to_tun_(std::move(to_tun)), alive_(std::make_shared<bool>(true)) {}
+    : loop_(loop), protect_(std::move(protect)), to_tun_(std::move(to_tun)) {}
 
-DnsIntercept::~DnsIntercept() { *alive_ = false; }
+DnsIntercept::~DnsIntercept() { lifetime_.end(); }
 
 void DnsIntercept::set_names(std::optional<std::vector<std::string>> names) { names_ = std::move(names); }
 
@@ -93,11 +92,7 @@ void DnsIntercept::forward(const core::packet::Udp4& u) {
   p->port = u.src_port;
   p->id = static_cast<std::uint16_t>((u.payload[0] << 8) | u.payload[1]);
   const auto key = next_++;
-  sockaddr_in sa{};
-  sa.sin_family = AF_INET;
-  sa.sin_port = htons(upstream_->port);
-  sa.sin_addr.s_addr = htonl(upstream_->addr.value);
-  const auto to = core::Address::from(reinterpret_cast<const sockaddr*>(&sa), sizeof(sa));
+  const auto to = core::Address::from(*upstream_);
   auto sock = core::UdpSocket::connect(
       loop_, to,
       [this, key](std::span<const std::uint8_t> data, const core::Address&) {
@@ -139,9 +134,9 @@ void DnsIntercept::done(std::uint64_t key) {
   }
   it->second->timer->stop();
   auto held = std::shared_ptr<core::UdpSocket>(std::move(it->second->sock));
-  loop_.post([this, key, held, alive = alive_]() mutable {
+  loop_.post([this, key, held, alive = lifetime_.watch()]() mutable {
     held.reset();
-    if (*alive) {
+    if (alive) {
       pending_.erase(key);
     }
   });

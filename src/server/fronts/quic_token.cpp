@@ -45,13 +45,12 @@ bool MemoryReplayCache::insert(const Nonce& nonce, std::uint64_t expiry, std::ui
   return seen_.emplace(nonce, expiry).second;
 }
 
-std::vector<std::uint8_t> mint(std::span<const std::uint8_t> key, std::uint8_t shard, const auth::SessionId& session,
+std::vector<std::uint8_t> mint(std::span<const std::uint8_t> key, const auth::SessionId& session,
                                std::uint64_t expiry) {
   std::vector<std::uint8_t> out(size);
-  out[0] = shard;
-  std::memcpy(out.data() + 1, session.data(), session.size());
-  store_be64(out.data() + 1 + session.size(), expiry);
-  crypto::random_bytes(std::span(out).subspan(1 + session.size() + 8, nonce_size));
+  std::memcpy(out.data(), session.data(), session.size());
+  store_be64(out.data() + session.size(), expiry);
+  crypto::random_bytes(std::span(out).subspan(session.size() + 8, nonce_size));
   auto mac = crypto::hmac_sha256(key, {std::span<const std::uint8_t>(out.data(), body_size)});
   std::memcpy(out.data() + body_size, mac.data(), mac.size());
   return out;
@@ -62,10 +61,9 @@ Result<Claims> peek(std::span<const std::uint8_t> token) {
     return fail(Errc::malformed);
   }
   Claims c;
-  c.shard = token[0];
-  std::memcpy(c.session.data(), token.data() + 1, c.session.size());
-  c.expiry = load_be64(token.data() + 1 + c.session.size());
-  std::memcpy(c.nonce.data(), token.data() + 1 + c.session.size() + 8, nonce_size);
+  std::memcpy(c.session.data(), token.data(), c.session.size());
+  c.expiry = load_be64(token.data() + c.session.size());
+  std::memcpy(c.nonce.data(), token.data() + c.session.size() + 8, nonce_size);
   return c;
 }
 

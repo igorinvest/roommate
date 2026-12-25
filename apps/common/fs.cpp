@@ -55,7 +55,7 @@ bool write_file_atomic(const std::filesystem::path& path, const std::string& con
 }
 
 bool write_file_like(const std::filesystem::path& path, const std::string& content, mode_t new_mode) {
-  struct stat st {};
+  struct stat st{};
   if (::stat(path.c_str(), &st) == 0) {
     return write_file_atomic(path, content, st.st_mode & 07777, st.st_uid, st.st_gid);
   }

@@ -25,7 +25,7 @@ public:
 
   // Listens on `path`, replacing a socket file that nothing answers on. The error is for people.
   static std::expected<std::unique_ptr<ControlServer>, std::string> start(const std::filesystem::path& path,
-                                                                        Handler handler);
+                                                                          Handler handler);
   ~ControlServer();
   ControlServer(const ControlServer&) = delete;
   ControlServer& operator=(const ControlServer&) = delete;

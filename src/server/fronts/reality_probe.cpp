@@ -13,8 +13,8 @@
 #include <openssl/evp.h>
 #include <openssl/pool.h>
 #include <openssl/ssl.h>
-#include <openssl/x509v3.h>
 #include <openssl/x509.h>
+#include <openssl/x509v3.h>
 
 #include "core/reality/fingerprint.hpp"
 
@@ -123,7 +123,8 @@ core::Result<TargetProfile> probe_target(const std::string& host, std::uint16_t 
     }
   }
   const auto connected = Clock::now();
-  out.connect_ms = static_cast<unsigned>(std::chrono::duration_cast<std::chrono::milliseconds>(connected - start).count());
+  out.connect_ms =
+      static_cast<unsigned>(std::chrono::duration_cast<std::chrono::milliseconds>(connected - start).count());
 
   bssl::UniquePtr<SSL_CTX> ctx(SSL_CTX_new(TLS_method()));
   if (!ctx || !core::fingerprint::configure_ctx(ctx.get(), core::fingerprint::HelloProfile::chrome)) {

@@ -44,7 +44,7 @@ struct FakeServer {
 };
 
 class FakeRunner : public Runner {
- public:
+public:
   explicit FakeRunner(std::shared_ptr<FakeServer> s) : s_(std::move(s)) {}
   using Runner::run;
   std::expected<Output, SshError> run(const std::string& cmd, std::string_view input, std::chrono::seconds) override {
@@ -68,7 +68,7 @@ class FakeRunner : public Runner {
   }
   bool alive() const override { return s_->reachable; }
 
- private:
+private:
   std::shared_ptr<FakeServer> s_;
 };
 
@@ -105,7 +105,9 @@ struct ManagerFlow : ::testing::Test {
     h.device_key = [] {
       std::array<std::uint8_t, 65> p{};
       p[0] = 4;
-      for (std::size_t i = 1; i < p.size(); ++i) p[i] = static_cast<std::uint8_t>(i);
+      for (std::size_t i = 1; i < p.size(); ++i) {
+        p[i] = static_cast<std::uint8_t>(i);
+      }
       return std::optional(p);
     };
     h.device_sign = [](std::string_view) { return std::optional<std::string>("der"); };
@@ -148,8 +150,12 @@ struct ManagerFlow : ::testing::Test {
   std::shared_ptr<FakeServer> server(const std::string& host, std::string status = status_stopped) {
     auto s = std::make_shared<FakeServer>();
     s->answer = [status](const std::string& cmd, std::string_view) -> Output {
-      if (cmd == "id -u") return ok("0\n");
-      if (cmd == "roommated status --json") return ok(status);
+      if (cmd == "id -u") {
+        return ok("0\n");
+      }
+      if (cmd == "roommated status --json") {
+        return ok(status);
+      }
       return Output{1, "", "unexpected: " + cmd};
     };
     servers[host] = s;
@@ -190,7 +196,8 @@ struct ManagerFlow : ::testing::Test {
   }
 
   std::string add_and_trust(const std::string& host) {
-    auto added = call(R"({"do":"servers.add","name":"S )" + host + R"(","host":")" + host + R"(","key":{"kind":"device"}})");
+    auto added =
+        call(R"({"do":"servers.add","name":"S )" + host + R"(","host":")" + host + R"(","key":{"kind":"device"}})");
     EXPECT_NE(added.find("\"fingerprint\":\"SHA256:fake-host-key\""), std::string::npos) << added;
     const auto p = added.find("\"pending\":\"") + 11;
     const auto pending = added.substr(p, added.find('"', p) - p);
@@ -226,7 +233,9 @@ TEST_F(ManagerFlow, AddServerPinsItsIdentityAndShowsItsState) {
 TEST_F(ManagerFlow, DeadKeptConnectionIsOpenedAgain) {
   auto s = server("10.0.0.1");
   s->answer = [](const std::string& cmd, std::string_view) -> Output {
-    if (cmd == "id -u") return ok("0\n");
+    if (cmd == "id -u") {
+      return ok("0\n");
+    }
     if (cmd.find("config list") != std::string::npos) {
       return ok(R"({"settings":[{"key":"log.level","kind":"text","help":"h","default":"info","set":false}]})");
     }
@@ -274,7 +283,9 @@ TEST_F(ManagerFlow, StatesFromStatus) {
   server("b", status_broken);
   auto c = server("c");
   c->answer = [](const std::string& cmd, std::string_view) -> Output {
-    if (cmd == "id -u") return ok("0\n");
+    if (cmd == "id -u") {
+      return ok("0\n");
+    }
     return Output{127, "", "roommated: command not found"};
   };
   add_and_trust("a");
@@ -289,8 +300,12 @@ TEST_F(ManagerFlow, StatesFromStatus) {
 TEST_F(ManagerFlow, SudoWorksOnAServerWithABrokenConfiguration) {
   auto s = server("e");
   s->answer = [](const std::string& cmd, std::string_view) -> Output {
-    if (cmd == "id -u") return ok("1000\n");
-    if (cmd == "sudo -n roommated status --json") return Output{2, status_broken, ""};
+    if (cmd == "id -u") {
+      return ok("1000\n");
+    }
+    if (cmd == "sudo -n roommated status --json") {
+      return Output{2, status_broken, ""};
+    }
     return Output{1, "", "unexpected: " + cmd};
   };
   auto added = call(R"({"do":"servers.add","host":"e","user":"admin","key":{"kind":"device"}})");
@@ -304,7 +319,9 @@ TEST_F(ManagerFlow, SudoWorksOnAServerWithABrokenConfiguration) {
 TEST_F(ManagerFlow, LoginWithoutSudoNeedsTheSudoersLine) {
   auto s = server("d");
   s->answer = [](const std::string& cmd, std::string_view) -> Output {
-    if (cmd == "id -u") return ok("1000\n");
+    if (cmd == "id -u") {
+      return ok("1000\n");
+    }
     return Output{1, "", "sudo: a password is required\n"};
   };
   auto added = call(R"({"do":"servers.add","host":"d","user":"admin","key":{"kind":"device"}})");
@@ -322,7 +339,8 @@ TEST_F(ManagerFlow, AddUserOnSeveralServersReportsEach) {
     auto base = s->answer;
     s->answer = [base](const std::string& cmd, std::string_view in) -> Output {
       if (cmd.starts_with("roommated user add anna")) {
-        return ok(R"({"user":{"name":"anna","enabled":true},"profile":"p","link":"roommate://import/x","applied":)" + applied + "}");
+        return ok(R"({"user":{"name":"anna","enabled":true},"profile":"p","link":"roommate://import/x","applied":)" +
+                  applied + "}");
       }
       return base(cmd, in);
     };
@@ -335,7 +353,9 @@ TEST_F(ManagerFlow, AddUserOnSeveralServersReportsEach) {
   EXPECT_NE(r.find("\"ok\":false"), std::string::npos) << r;
   // The address in links: the SSH address for this server (REALITY listens everywhere).
   bool asked_with_address = false;
-  for (const auto& [cmd, in] : a->ran) asked_with_address |= cmd == "roommated user add anna --server a --json";
+  for (const auto& [cmd, in] : a->ran) {
+    asked_with_address |= cmd == "roommated user add anna --server a --json";
+  }
   EXPECT_TRUE(asked_with_address);
   EXPECT_TRUE(wait_servers("\"state\":\"unreachable\""));
 
@@ -347,8 +367,10 @@ TEST_F(ManagerFlow, AddUserOnSeveralServersReportsEach) {
 TEST_F(ManagerFlow, SeveralSettingsAreSavedTogether) {
   auto s = server("w");
   s->answer = [base = s->answer](const std::string& cmd, std::string_view in) -> Output {
-    if (cmd == "roommated config set quic.enabled false reality.enabled true reality.server_names 'a.test, b.test' --json") {
-      return ok(R"({"key":"quic.enabled","set":true,"value":false,"default":"true","restart":true,"new_links":true,"users":["alice"]})");
+    if (cmd ==
+        "roommated config set quic.enabled false reality.enabled true reality.server_names 'a.test, b.test' --json") {
+      return ok(
+          R"({"key":"quic.enabled","set":true,"value":false,"default":"true","restart":true,"new_links":true,"users":["alice"]})");
     }
     if (cmd == "roommated config set reality.enabled true --json") {
       return Output{2, R"({"error":{"key":"reality.target","message":"required","file":""}})", ""};
@@ -356,8 +378,9 @@ TEST_F(ManagerFlow, SeveralSettingsAreSavedTogether) {
     return base(cmd, in);
   };
   const auto id = add_and_trust("w");
-  auto r = call(R"({"do":"settings.set","server":")" + id +
-                R"(","changes":{"reality.enabled":"true","reality.server_names":"a.test, b.test","quic.enabled":"false"}})");
+  auto r =
+      call(R"({"do":"settings.set","server":")" + id +
+           R"(","changes":{"reality.enabled":"true","reality.server_names":"a.test, b.test","quic.enabled":"false"}})");
   EXPECT_NE(r.find("\"restart_needed\":true"), std::string::npos) << r;
   EXPECT_NE(r.find("\"users\":[\"alice\"]"), std::string::npos) << r;
   r = call(R"({"do":"settings.set","server":")" + id + R"(","setting":"reality.enabled","value":"true"})");
@@ -368,9 +391,12 @@ TEST_F(ManagerFlow, AccessListsDeviceKeysAndRemovesOne) {
   auto s = server("f");
   std::string keys =
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILeh1MtSA7AloWHoclBLby0QO3XMey8UbeUxLcJVAJJg admin@laptop\n"
-      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDV9adt0W/DasxHlCdsxQofKoW50Fp6IoBBVQt4QaG8Z roommate-app Phone 2026-12-01\n";
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDV9adt0W/DasxHlCdsxQofKoW50Fp6IoBBVQt4QaG8Z roommate-app Phone "
+      "2026-12-01\n";
   s->answer = [&keys, base = s->answer](const std::string& cmd, std::string_view in) -> Output {
-    if (cmd == "cat ~/.ssh/authorized_keys") return ok(keys);
+    if (cmd == "cat ~/.ssh/authorized_keys") {
+      return ok(keys);
+    }
     if (cmd.starts_with("umask 077 && cat > ~/.ssh/authorized_keys.roommate-new")) {
       keys = std::string(in);
       return ok("");
@@ -391,7 +417,8 @@ TEST_F(ManagerFlow, AccessListsDeviceKeysAndRemovesOne) {
 
 TEST_F(ManagerFlow, QuickAnswers) {
   auto line = manager->query(R"({"do":"device_key.line","limited":true})");
-  EXPECT_NE(line.find("command=\\\"/usr/sbin/roommated remote\\\",restrict ecdsa-sha2-nistp256 "), std::string::npos) << line;
+  EXPECT_NE(line.find("command=\\\"/usr/sbin/roommated remote\\\",restrict ecdsa-sha2-nistp256 "), std::string::npos)
+      << line;
   EXPECT_NE(line.find("roommate-app Test Mac "), std::string::npos);
   EXPECT_NE(manager->query(R"({"do":"user_name.check","name":"Anna K"})").find("\"ok\":false,"), std::string::npos);
   EXPECT_NE(manager->query(R"({"do":"device.suggested_name"})").find("\"name\":\"Test-Mac\""), std::string::npos);

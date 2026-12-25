@@ -121,8 +121,9 @@ TEST(Usage, StatusOfAStoppedServerReadsTheFile) {
   ASSERT_TRUE(roommate::app::write_file_like(
       cfg,
       "[tunnel]\npool = \"10.66.0.0/24\"\n[websocket]\nenabled = true\nlisten = \"unix:/run/x.sock\"\npath = \"/t\"\n"
-      "[server]\nusers = \"" + (d.dir / "users.toml").string() + "\"\ncontrol = \"" +
-          (d.dir / "control.sock").string() + "\"\nusage = \"" + (d.dir / "usage.toml").string() + "\"\n",
+      "[server]\nusers = \"" +
+          (d.dir / "users.toml").string() + "\"\ncontrol = \"" + (d.dir / "control.sock").string() + "\"\nusage = \"" +
+          (d.dir / "usage.toml").string() + "\"\n",
       0600));
   auto olga = make_user("olga");
   olga.enabled = false;

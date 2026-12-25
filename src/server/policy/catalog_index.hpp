@@ -6,9 +6,9 @@
 #include <utility>
 #include <vector>
 
+#include "core/base/ranges.hpp"
 #include "core/wire/capsule.hpp"
 #include "core/wire/proto.hpp"
-#include "core/base/ranges.hpp"
 #include "server/platform.hpp"
 
 namespace roommate::server {
@@ -32,8 +32,7 @@ public:
 
   void choose(Selection& s, const std::vector<std::string>& services) const;
   void update(Selection& s) const;
-  std::vector<core::capsule::IpRange> routes(const Selection& s, core::Ipv4Prefix fake_range,
-                                             core::Ipv4 gateway) const;
+  std::vector<core::capsule::IpRange> routes(const Selection& s, core::Ipv4Prefix fake_range, core::Ipv4 gateway) const;
 
   static const std::string* service_for(const Selection& s, std::string_view name);
   static bool selects(const Selection& s, std::string_view service);

@@ -78,7 +78,7 @@ GATEWAY=10.66.0.1
 FAKE_RANGE=198.18.0.0/15
 
 ns "$NS_I" ip addr add 192.0.2.53/24 dev dom0
-start_bg dns-domestic "$NS_I" python3 "$HERE/helpers.py" dns 192.0.2.53 site.test=$INTERNET_IP
+start_bg dns-domestic "$NS_I" "$NET_HELPER" dns 192.0.2.53 site.test=$INTERNET_IP
 
 MAX_RECONNECTS=30
 ROUTES_BEFORE=$(route_count)
@@ -94,7 +94,7 @@ make_sources_cert() {
     -extfile "$PKI/sources.ext" -out "$PKI/sources.crt" >/dev/null 2>&1
 }
 make_sources_cert
-start_bg https-sources "$NS_N" python3 "$HERE/helpers.py" https-files $INTERNET_IP 8443 "$SOURCES" "$PKI/sources.crt" "$PKI/sources.key"
+start_bg https-sources "$NS_N" "$NET_HELPER" https-files $INTERNET_IP 8443 "$SOURCES" "$PKI/sources.crt" "$PKI/sources.key"
 wait_for 50 listening "$NS_N" t 8443
 
 list_services() {
@@ -130,11 +130,11 @@ check dns.system_resolver_is_gateway ns "$NS_C" grep -qx "nameserver $GATEWAY" /
 check split.huge_prefix_skipped grep -q 'event=policy_prefix_rejected' "$STATE_DIR/roommated.log"
 check dns.fake_range_and_gateway_routed bash -c "ip netns exec $NS_C ip route show dev roommate0 | grep -q '^$FAKE_RANGE' && ip netns exec $NS_C ip route get $GATEWAY | grep -q 'dev roommate0'"
 
-in_fake_range() { python3 -c "import ipaddress,sys; sys.exit(0 if ipaddress.ip_address('$1') in ipaddress.ip_network('$FAKE_RANGE') else 1)"; }
+in_fake_range() { "$NET_HELPER" in-prefix "$1" "$FAKE_RANGE"; }
 
 FAKE=
 selected_name_fake() {
-  FAKE=$(ns "$NS_C" python3 "$HERE/helpers.py" resolve name.test $GATEWAY) || { echo "$FAKE"; return 1; }
+  FAKE=$(ns "$NS_C" "$NET_HELPER" resolve name.test $GATEWAY) || { echo "$FAKE"; return 1; }
   echo "name.test -> $FAKE"
   in_fake_range "$FAKE"
 }
@@ -147,24 +147,24 @@ selected_name_loads() {
   tail -n +$((before + 1)) "$STATE_DIR/http-internet.log" | grep -q "^$SERVER_NET_IP "
 }
 check dns.selected_name_loads_via_server selected_name_loads
-check dns.same_name_same_fake bash -c "[[ \$(ip netns exec $NS_C python3 $HERE/helpers.py resolve name.test $GATEWAY) == \$0 ]]" "$FAKE"
+check dns.same_name_same_fake bash -c "[[ \$(ip netns exec $NS_C $NET_HELPER resolve name.test $GATEWAY) == \$0 ]]" "$FAKE"
 
 unselected_via_original() {
   local ip
-  ip=$(ns "$NS_C" python3 "$HERE/helpers.py" resolve site.test) || return 1
+  ip=$(ns "$NS_C" "$NET_HELPER" resolve site.test) || return 1
   echo "site.test -> $ip"
   [[ $ip == "$INTERNET_IP" ]] && ns "$NS_C" ip route get "$ip" | grep -q 'dev eth0'
 }
 check dns.unselected_name_via_original_resolver_goes_direct unselected_via_original
-check dns.selected_name_via_system_resolver bash -c "[[ \$(ip netns exec $NS_C python3 $HERE/helpers.py resolve name.test) == $FAKE ]]"
-check dns.canary_nxdomain bash -c "[[ \$(ip netns exec $NS_C python3 $HERE/helpers.py resolve use-application-dns.net) == rcode=3 ]]"
+check dns.selected_name_via_system_resolver bash -c "[[ \$(ip netns exec $NS_C $NET_HELPER resolve name.test) == $FAKE ]]"
+check dns.canary_nxdomain bash -c "[[ \$(ip netns exec $NS_C $NET_HELPER resolve use-application-dns.net) == rcode=3 ]]"
 
 servfail_while_reconnecting() {
   local rc=0 got other
   kill "$(cat "$STATE_DIR/nginx.pid")"
   wait_for 50 bash -c "tail -n 3 $STATE_DIR/roommate.log | grep -q reconnecting" || rc=1
-  got=$(ns "$NS_C" python3 "$HERE/helpers.py" resolve name.test) || true
-  other=$(ns "$NS_C" python3 "$HERE/helpers.py" resolve site.test) || true
+  got=$(ns "$NS_C" "$NET_HELPER" resolve name.test) || true
+  other=$(ns "$NS_C" "$NET_HELPER" resolve site.test) || true
   echo "while down: name.test=$got site.test=$other"
   if [[ $TRANSPORT == quic ]]; then
     [[ $got == rcode=2 || $got == "$FAKE" ]] || rc=1
@@ -176,7 +176,7 @@ servfail_while_reconnecting() {
   before=$(grep -c 'event=session_resumed' "$STATE_DIR/roommated.log" || true)
   start_nginx
   wait_for 150 bash -c "[[ \$(grep -c 'event=session_resumed' $STATE_DIR/roommated.log) -gt $before ]]" || rc=1
-  wait_for 50 bash -c "[[ \$(ip netns exec $NS_C python3 $HERE/helpers.py resolve name.test) == $FAKE ]]" || rc=1
+  wait_for 50 bash -c "[[ \$(ip netns exec $NS_C $NET_HELPER resolve name.test) == $FAKE ]]" || rc=1
   return $rc
 }
 check dns.servfail_for_selected_while_reconnecting servfail_while_reconnecting
@@ -186,7 +186,28 @@ no_selected_leak() {
   grep -q '^site\.test$' "$STATE_DIR/dns-domestic.log" && ! grep -qE '(^|\.)name\.test$' "$STATE_DIR/dns-domestic.log"
 }
 check dns.no_selected_name_at_original_resolver no_selected_leak
-check dns.unmapped_fake_dropped expect_fail ns "$NS_C" curl -fsS --max-time 3 -o /dev/null http://198.18.200.200/1k.bin
+check dns.unknown_fake_refused refused_fast 198.18.200.200 80
+
+# An app remembers an address from before the server restarted: it fails at once, and never reaches another
+# site. In stream mode too.
+restart_server() {
+  kill -TERM "$(cat "$STATE_DIR/roommated.pid")"
+  wait_for 50 bash -c "! kill -0 $(cat "$STATE_DIR/roommated.pid") 2>/dev/null" || return 1
+  start_bg roommated "$NS_S" "$ROOMMATED" -c "$STATE_DIR/roommated.toml"
+  ns "$NS_S" sh "$HERE/../../packaging/lib/net-setup" roommated0 10.66.0.0/24
+  wait_for 150 bash -c "ip netns exec $NS_C $NET_HELPER resolve two.test >/dev/null"
+}
+remembered_fake_refused() {
+  local before after
+  before=$(ns "$NS_C" "$NET_HELPER" resolve name.test) || return 1
+  fetch_and_hash "$NS_C" "http://$before" 1m.bin || return 1
+  restart_server || return 1
+  refused_fast "$before" 80 || return 1
+  after=$(ns "$NS_C" "$NET_HELPER" resolve name.test) || return 1
+  echo "before=$before after=$after"
+  [[ $before != "$after" ]] && fetch_and_hash "$NS_C" "http://$after" 1m.bin
+}
+check dns.fake_from_before_a_restart_refused remembered_fake_refused
 
 unselected_goes_direct() {
   local cap=$STATE_DIR/direct.pcap
@@ -233,7 +254,7 @@ reselect_live() {
   [[ $(connecting_count) -eq $before ]]
 }
 check split.reselect_without_reconnect reselect_live
-check dns.name_inside_selected_prefix_gets_real_ip bash -c "[[ \$(ip netns exec $NS_C python3 $HERE/helpers.py resolve name.test $GATEWAY) == $INTERNET_IP ]]"
+check dns.name_inside_selected_prefix_gets_real_ip bash -c "[[ \$(ip netns exec $NS_C $NET_HELPER resolve name.test $GATEWAY) == $INTERNET_IP ]]"
 
 catalog_count() { grep -c ':[0-9][0-9] catalog ' "$STATE_DIR/roommate.log" || true; }
 
@@ -333,12 +354,12 @@ new_network() {
 names_after_moving() {
   local rc=0 site two
   ns "$NS_I" ip addr add 10.200.3.53/32 dev dom0
-  start_bg dns-mobile "$NS_I" python3 "$HERE/helpers.py" dns 10.200.3.53 site.test=$INTERNET_IP two.test=$INTERNET_IP2
+  start_bg dns-mobile "$NS_I" "$NET_HELPER" dns 10.200.3.53 site.test=$INTERNET_IP two.test=$INTERNET_IP2
   ns "$NS_I" ip addr del 192.0.2.53/24 dev dom0
   new_network eth1 $ISP_CLIENT_IP2 eth0 10.200.3.53 || rc=1
   # Asked the way every program does, through resolv.conf.
-  site=$(ns "$NS_C" python3 "$HERE/helpers.py" resolve site.test) || true
-  two=$(ns "$NS_C" python3 "$HERE/helpers.py" resolve two.test) || true
+  site=$(ns "$NS_C" "$NET_HELPER" resolve site.test) || true
+  two=$(ns "$NS_C" "$NET_HELPER" resolve two.test) || true
   echo "resolv.conf: $(ns "$NS_C" cat /etc/resolv.conf); site.test=$site two.test=$two; new resolver saw: $(sort -u "$STATE_DIR/dns-mobile.log" | tr '\n' ' ')"
   [[ $site == "$INTERNET_IP" && $two == "$INTERNET_IP2" ]] || rc=1
   grep -q '^site\.test$' "$STATE_DIR/dns-mobile.log" && ! grep -q '^two\.test$' "$STATE_DIR/dns-mobile.log" || rc=1
@@ -372,8 +393,9 @@ dns = \"keep\""
 start_client
 check keep.tunnel_up wait_for 100 tunnel_up
 check keep.resolver_untouched bash -c "[[ \"\$(ip netns exec $NS_C cat /etc/resolv.conf | sha256sum)\" == \"$RESOLV_BEFORE\" ]]"
-check keep.server_refuses_unselected_name bash -c "[[ \$(ip netns exec $NS_C python3 $HERE/helpers.py resolve site.test $GATEWAY) == rcode=5 ]]"
-check keep.server_maps_selected_name bash -c "in_fake_range() { python3 -c \"import ipaddress,sys; sys.exit(0 if ipaddress.ip_address('\$1') in ipaddress.ip_network('$FAKE_RANGE') else 1)\"; }; in_fake_range \$(ip netns exec $NS_C python3 $HERE/helpers.py resolve name.test $GATEWAY)"
+check keep.server_refuses_unselected_name bash -c "[[ \$(ip netns exec $NS_C $NET_HELPER resolve site.test $GATEWAY) == rcode=5 ]]"
+server_maps_selected_name() { in_fake_range "$(ns "$NS_C" "$NET_HELPER" resolve name.test $GATEWAY)"; }
+check keep.server_maps_selected_name server_maps_selected_name
 check keep.stops stop_client
 
 EXTRA_CLIENT_TOML='routing = "listed"'
@@ -382,3 +404,18 @@ start_client
 check default.tunnel_up wait_for 100 tunnel_up
 check default.selects_marked_services_only routes_wait "203.0.113.10/31 203.0.113.128/27 203.0.113.13 203.0.113.224/27 "
 check default.stops stop_client
+
+selected_name_over_a_stream() {
+  local ip
+  ip=$(ns "$NS_C" "$NET_HELPER" resolve name.test) && in_fake_range "$ip" && fetch_and_hash "$NS_C" "http://$ip" 1m.bin &&
+    grep -qE 'event=server_stats.* streams=[1-9]' "$STATE_DIR/roommated.log"
+}
+EXTRA_CLIENT_TOML='routing = "listed"
+services = ["svc-two", "svc-name"]
+data_path = "stream"'
+start_client
+check stream.tunnel_up wait_for 100 tunnel_up
+check stream.selected_name_loads wait_for 50 selected_name_over_a_stream
+check stream.unknown_fake_refused refused_fast 198.18.200.200 80
+check stream.fake_from_before_a_restart_refused remembered_fake_refused
+check stream.stops stop_client

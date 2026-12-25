@@ -2,15 +2,15 @@
 #include "config.hpp"
 
 #include <algorithm>
-#include <iterator>
 #include <initializer_list>
+#include <iterator>
 #include <set>
 
 #include <toml++/toml.hpp>
 
 #include "core/base/base64.hpp"
-#include "core/reality/reality.hpp"
 #include "core/base/text.hpp"
+#include "core/reality/reality.hpp"
 
 namespace roommated {
 
@@ -137,9 +137,9 @@ const Entry entries[] = {
      +[](const toml::node& n, Draft& d) -> std::string {
        auto v = text_of(n);
        const bool ok = v && !v->empty() && v->size() <= 15 && std::all_of(v->begin(), v->end(), [](char c) {
-         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' ||
-                c == '.';
-       });
+                         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                                c == '_' || c == '-' || c == '.';
+                       });
        if (!ok) {
          return "expected 1-15 letters, digits, '_', '-' or '.'";
        }
@@ -180,7 +180,11 @@ const Entry entries[] = {
     {{"tunnel", "max_streams", SettingKind::integer, "256", "TCP streams open at once, per client."},
      false,
      +[](const toml::node& n, Draft& d) { return integer_in(n, 1, 4096, d.c.server.streams.max_streams); }},
-    {{"tunnel", "blocked_ports", SettingKind::integers, "25", "Destination ports clients may not connect to; [] for none."},
+    {{"tunnel", "max_devices", SettingKind::integer, "10", "Devices one user may have connected at once."},
+     false,
+     +[](const toml::node& n, Draft& d) { return integer_in(n, 1, 65535, d.c.server.max_devices); }},
+    {{"tunnel", "blocked_ports", SettingKind::integers, "25",
+      "Destination ports clients may not connect to; [] for none."},
      false,
      +[](const toml::node& n, Draft& d) {
        d.c.server.ports.blocked.clear();
@@ -196,7 +200,8 @@ const Entry entries[] = {
     {{"tunnel", "only_allowed_ports", SettingKind::boolean, "false", "Close every port that is not in allowed_ports."},
      false,
      +[](const toml::node& n, Draft& d) { return boolean(n, d.c.server.ports.only_allowed); }},
-    {{"tunnel", "allowed_ports", SettingKind::texts, "80, 443, 465, 587, 993, 995, 3478-3481, 5223, 5228-5230, 19302-19309",
+    {{"tunnel", "allowed_ports", SettingKind::texts,
+      "80, 443, 465, 587, 993, 995, 3478-3481, 5223, 5228-5230, 19302-19309",
       "Destination ports clients may connect to with only_allowed_ports, such as [\"443\", \"5228-5230\"]."},
      false,
      +[](const toml::node& n, Draft& d) {
@@ -244,7 +249,8 @@ const Entry entries[] = {
        d.reality.target_port = port;
        return {};
      }},
-    {{"reality", "server_names", SettingKind::texts, "", "Site names clients may use; the first goes into client profiles. Empty: the target's name."},
+    {{"reality", "server_names", SettingKind::texts, "",
+      "Site names clients may use; the first goes into client profiles. Empty: the target's name."},
      false,
      +[](const toml::node& n, Draft& d) -> std::string {
        d.reality.server_names.clear();
@@ -316,7 +322,8 @@ const Entry entries[] = {
        d.ws_certificate = *v;
        return {};
      }},
-    {{"websocket", "address", SettingKind::text, "0.0.0.0:443", "Address and TCP port for clients, without a web server in front."},
+    {{"websocket", "address", SettingKind::text, "0.0.0.0:443",
+      "Address and TCP port for clients, without a web server in front."},
      false,
      +[](const toml::node& n, Draft& d) { return endpoint(n, d.ws_address); }},
     {{"websocket", "listen", SettingKind::text, "127.0.0.1:8080",
@@ -358,7 +365,8 @@ const Entry entries[] = {
        d.c.domain = roommate::core::ascii_lower(*v);
        return {};
      }},
-    {{"websocket", "cert", SettingKind::text, "", "Certificate file (full chain, PEM) for files; with web-server, for QUIC."},
+    {{"websocket", "cert", SettingKind::text, "",
+      "Certificate file (full chain, PEM) for files; with web-server, for QUIC."},
      false,
      +[](const toml::node& n, Draft& d) { return text(n, d.ws_cert); }},
     {{"websocket", "key", SettingKind::text, "", "Key file (PEM) of the certificate."},
@@ -382,7 +390,8 @@ const Entry entries[] = {
        d.quic.advertise = {{"", static_cast<std::uint16_t>(port)}};
        return {};
      }},
-    {{"quic", "retry_min_s", SettingKind::integer, "30", "How long a client waits before trying QUIC again, in seconds."},
+    {{"quic", "retry_min_s", SettingKind::integer, "30",
+      "How long a client waits before trying QUIC again, in seconds."},
      false,
      +[](const toml::node& n, Draft& d) { return integer_in(n, 1, 3600, d.quic.retry_min_s); }},
 
@@ -403,7 +412,8 @@ const Entry entries[] = {
      false,
      +[](const toml::node& n, Draft& d) { return path(n, d.c.ranges); }},
     {{"routing", "ripe_url", SettingKind::text,
-      "https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS{asn}", "Where network ranges are downloaded from; {asn} is replaced."},
+      "https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS{asn}",
+      "Where network ranges are downloaded from; {asn} is replaced."},
      false,
      +[](const toml::node& n, Draft& d) -> std::string {
        auto e = text(n, d.c.ripe_url);
@@ -412,7 +422,8 @@ const Entry entries[] = {
     {{"routing", "sources_ca", SettingKind::text, "", "Trusted certificates for range downloads; empty: the system's."},
      false,
      +[](const toml::node& n, Draft& d) { return path(n, d.c.sources_ca); }},
-    {{"routing", "resolver", SettingKind::text, "", "DNS server the server uses to look up listed names; empty: the first of tunnel.dns."},
+    {{"routing", "resolver", SettingKind::text, "",
+      "DNS server the server uses to look up listed names; empty: the first of tunnel.dns."},
      false,
      +[](const toml::node& n, Draft& d) -> std::string {
        auto v = text_of(n);
@@ -474,7 +485,8 @@ const Entry entries[] = {
        d.c.log_format = *v;
        return {};
      }},
-    {{"log", "stats_interval_s", SettingKind::integer, "300", "How often the server logs its counters; 0 turns it off."},
+    {{"log", "stats_interval_s", SettingKind::integer, "300",
+      "How often the server logs its counters; 0 turns it off."},
      false,
      +[](const toml::node& n, Draft& d) { return integer_in(n, 0, 86400, d.c.stats_interval_s); }},
 };
@@ -489,15 +501,20 @@ bool known(std::string_view section, std::string_view name) {
 // Where and what for a problem the server library finds in a combination of settings.
 std::pair<std::string, std::string> describe(srv::SettingsProblem p) {
   switch (p) {
-    case srv::SettingsProblem::tun_name: return {"tunnel.interface", "expected 1-15 characters"};
-    case srv::SettingsProblem::pool: return {"tunnel.pool", "expected an IPv4 prefix from /8 to /30"};
-    case srv::SettingsProblem::mtu: return {"tunnel.mtu", "expected a number from 576 to 9000"};
-    case srv::SettingsProblem::websocket_path: return {"websocket.path", "expected /path"};
+    case srv::SettingsProblem::tun_name:
+      return {"tunnel.interface", "expected 1-15 characters"};
+    case srv::SettingsProblem::pool:
+      return {"tunnel.pool", "expected an IPv4 prefix from /8 to /30"};
+    case srv::SettingsProblem::mtu:
+      return {"tunnel.mtu", "expected a number from 576 to 9000"};
+    case srv::SettingsProblem::websocket_path:
+      return {"websocket.path", "expected /path"};
     case srv::SettingsProblem::websocket_tls_on_unix_socket:
       return {"websocket", "cert and key need listen = \"address:port\", not a Unix socket"};
     case srv::SettingsProblem::websocket_and_reality_share_a_port:
       return {"websocket.listen", "uses the same TCP port as reality.listen; choose another, such as 8443"};
-    case srv::SettingsProblem::fake_range: return {"routing.fake_range", "expected an IPv4 prefix from /8 to /24"};
+    case srv::SettingsProblem::fake_range:
+      return {"routing.fake_range", "expected an IPv4 prefix from /8 to /24"};
     case srv::SettingsProblem::fake_range_overlaps_pool:
       return {"routing.fake_range", "overlaps tunnel.pool; choose ranges that do not overlap"};
     case srv::SettingsProblem::no_way_in:
@@ -507,7 +524,7 @@ std::pair<std::string, std::string> describe(srv::SettingsProblem p) {
 }
 
 std::expected<DaemonConfig, AppError> config_from(const toml::parse_result& parsed, const std::filesystem::path& file,
-                                            std::initializer_list<std::string_view> only_sections = {}) {
+                                                  std::initializer_list<std::string_view> only_sections = {}) {
   if (!parsed) {
     return std::unexpected(syntax_error(file, parsed.error()));
   }
@@ -575,7 +592,8 @@ std::expected<DaemonConfig, AppError> config_from(const toml::parse_result& pars
   if (on.contains("reality")) {
     if (auto& r = d.reality; r.server_names.empty()) {
       if (!roommate::core::valid_host_name(r.target_host) || Ipv4::parse(r.target_host)) {
-        return std::unexpected(err(file, "reality.server_names", "required, because the target has no name of its own"));
+        return std::unexpected(
+            err(file, "reality.server_names", "required, because the target has no name of its own"));
       }
       r.server_names = {roommate::core::ascii_lower(r.target_host)};
     }
@@ -611,7 +629,8 @@ std::expected<DaemonConfig, AppError> config_from(const toml::parse_result& pars
   }
   if (on.contains("quic")) {
     if (!s.websocket) {
-      return std::unexpected(err(file, "quic", "needs [websocket] on: WebSocket clients are the ones that move to QUIC"));
+      return std::unexpected(
+          err(file, "quic", "needs [websocket] on: WebSocket clients are the ones that move to QUIC"));
     }
     // One certificate for both: WebSocket's own, or the website's when a web server is in front.
     if (s.websocket->tls) {

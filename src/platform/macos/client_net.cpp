@@ -49,44 +49,9 @@ bool loopback(core::Ipv4 a) { return (a.value >> 24) == 127; }
 
 }
 
-void StateFile::add(const std::string& line) {
-  std::filesystem::create_directories(path_.parent_path());
-  std::ofstream f(path_, std::ios::app);
-  f << line << '\n';
-  f.flush();
-  ::chmod(path_.c_str(), 0600);
-}
-
-void StateFile::remove(const std::string& line) {
-  std::ifstream in(path_);
-  std::vector<std::string> keep;
-  for (std::string l; std::getline(in, l);) {
-    if (l != line && !l.empty()) {
-      keep.push_back(l);
-    }
-  }
-  in.close();
-  if (keep.empty()) {
-    std::error_code ec;
-    std::filesystem::remove(path_, ec);
-    return;
-  }
-  std::ofstream out(path_, std::ios::trunc);
-  for (const auto& l : keep) {
-    out << l << '\n';
-  }
-}
-
 core::Status cleanup_from_state(const std::filesystem::path& state, const std::string& tag) {
-  std::ifstream in(state);
-  if (!in) {
-    return {};
-  }
-  std::vector<std::string> lines;
-  for (std::string l; std::getline(in, l);) {
-    lines.push_back(l);
-  }
-  in.close();
+  StateFile file(state);
+  const auto lines = file.lines();
   for (auto it = lines.rbegin(); it != lines.rend(); ++it) {
     std::istringstream ls(*it);
     std::string kind;
@@ -109,8 +74,7 @@ core::Status cleanup_from_state(const std::filesystem::path& state, const std::s
       DnsOverride::restore(tag, backup);
     }
   }
-  std::error_code ec;
-  std::filesystem::remove(state, ec);
+  file.clear();
   return {};
 }
 

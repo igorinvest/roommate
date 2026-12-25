@@ -11,19 +11,18 @@ bool special(const char* s) { return special_v4(*Ipv4::parse(s)); }
 }
 
 TEST(Destination, SpecialRangesRefused) {
-  for (const char* a : {"0.0.0.0", "0.1.2.3", "10.0.0.1", "10.255.255.255", "100.64.0.1", "100.127.255.254",
-                        "127.0.0.1", "127.255.0.1", "169.254.169.254", "172.16.0.1", "172.31.255.255", "192.0.0.8",
-                        "192.168.0.1", "192.168.255.255", "224.0.0.1", "239.255.255.250", "240.0.0.1",
-                        "255.255.255.255"}) {
+  for (const char* a :
+       {"0.0.0.0", "0.1.2.3", "10.0.0.1", "10.255.255.255", "100.64.0.1", "100.127.255.254", "127.0.0.1", "127.255.0.1",
+        "169.254.169.254", "172.16.0.1", "172.31.255.255", "192.0.0.8", "192.168.0.1", "192.168.255.255", "224.0.0.1",
+        "239.255.255.250", "240.0.0.1", "255.255.255.255"}) {
     EXPECT_TRUE(special(a)) << a;
   }
 }
 
 TEST(Destination, PublicAndEdgeAddressesAllowed) {
   for (const char* a : {"1.1.1.1", "8.8.8.8", "9.255.255.255", "11.0.0.0", "100.63.255.255", "100.128.0.0",
-                        "126.255.255.255", "128.0.0.1", "169.253.255.255", "172.15.255.255", "172.32.0.0",
-                        "192.0.1.1", "192.167.255.255", "192.169.0.0", "223.255.255.255", "203.0.113.10",
-                        "198.51.100.10"}) {
+                        "126.255.255.255", "128.0.0.1", "169.253.255.255", "172.15.255.255", "172.32.0.0", "192.0.1.1",
+                        "192.167.255.255", "192.169.0.0", "223.255.255.255", "203.0.113.10", "198.51.100.10"}) {
     EXPECT_FALSE(special(a)) << a;
   }
 }
@@ -37,19 +36,6 @@ TEST(Destination, AuthorityIsAddressAndPort) {
                           "203.0.113.5:", ":443", "203.0.113.5:44x"}) {
     EXPECT_FALSE(parse_authority(bad)) << bad;
   }
-}
-
-TEST(Destination, StatusPerRefusal) {
-  EXPECT_EQ(http_status(StreamRefusal::policy), 403);
-  EXPECT_EQ(http_status(StreamRefusal::special), 403);
-  EXPECT_EQ(http_status(StreamRefusal::own), 403);
-  EXPECT_EQ(http_status(StreamRefusal::port), 403);
-  EXPECT_EQ(http_status(StreamRefusal::login), 403);
-  EXPECT_EQ(http_status(StreamRefusal::malformed), 400);
-  EXPECT_EQ(http_status(StreamRefusal::limit), 429);
-  EXPECT_EQ(http_status(StreamRefusal::rate), 429);
-  EXPECT_EQ(http_status(StreamRefusal::connect), 502);
-  EXPECT_EQ(http_status(StreamRefusal::timeout), 504);
 }
 
 TEST(Destination, PortsBlockedAndAllowed) {

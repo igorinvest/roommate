@@ -4,11 +4,9 @@
 #include <memory>
 #include <vector>
 
-#include <netinet/in.h>
-
-#include "server/login.hpp"
 #include "core/io/tcp.hpp"
 #include "server/policy/destination.hpp"
+#include "server/server_core.hpp"
 
 namespace roommate::server {
 
@@ -25,29 +23,38 @@ struct StreamRelay::Tcp {
   bool early_fin = false;
 };
 
-StreamRelay::StreamRelay(Shard& shard, std::function<Session*()> session)
-    : shard_(shard), session_(std::move(session)), timer_(shard_.loop()) {
-  tokens_ = shard_.settings().streams.connect_rate;
-  refilled_ = shard_.loop().now();
+StreamRelay::StreamRelay(ServerCore& server, std::function<Session*()> session)
+    : server_(server), session_(std::move(session)), timer_(server_.loop()) {
+  tokens_ = server_.settings().streams.connect_rate;
+  refilled_ = server_.loop().now();
   timer_.start(std::chrono::seconds(1), std::chrono::seconds(1), [this] { on_timer(); });
 }
 
 StreamRelay::~StreamRelay() { close_all(); }
 
+void StreamRelay::bind(core::StreamCarrier& carrier) {
+  carrier_ = &carrier;
+  carrier.set_handlers({.on_connect = [this](core::StreamId id, std::string_view a) { on_connect(id, a); },
+                        .on_data = [this](core::StreamId id, std::span<const std::uint8_t> d) { on_data(id, d); },
+                        .on_fin = [this](core::StreamId id) { on_fin(id); },
+                        .on_closed = [this](core::StreamId id) { on_closed(id); },
+                        .on_writable = [this](core::StreamId id) { on_writable(id); }});
+}
+
 void StreamRelay::close_all() {
-  std::vector<std::int64_t> ids;
+  std::vector<core::StreamId> ids;
   for (const auto& [id, t] : tcps_) {
     ids.push_back(id);
   }
   for (auto id : ids) {
     close(id);
   }
-  port_.reset();
+  carrier_ = nullptr;
 }
 
 bool StreamRelay::take_token() {
-  const auto rate = static_cast<double>(shard_.settings().streams.connect_rate);
-  const auto now = shard_.loop().now();
+  const auto rate = static_cast<double>(server_.settings().streams.connect_rate);
+  const auto now = server_.loop().now();
   tokens_ = std::min(rate, tokens_ + rate * static_cast<double>((now - refilled_).count()) / 1000.0);
   refilled_ = now;
   if (tokens_ < 1.0) {
@@ -57,15 +64,16 @@ bool StreamRelay::take_token() {
   return true;
 }
 
-void StreamRelay::refuse(std::int64_t id, StreamRefusal why) {
-  shard_.stream_refused(why);
-  if (port_ != nullptr) {
-    port_->refuse(id, http_status(why));
+void StreamRelay::refuse(core::StreamId id, StreamRefusal why) {
+  server_.counters().streams_refused.add();
+  server_.log(log::Level::debug, log::Event::stream_refused, {{log::Field::reason, why}});
+  if (carrier_ != nullptr) {
+    carrier_->refuse(id, http_status(why));
   }
 }
 
-void StreamRelay::on_connect(std::int64_t id, std::string_view authority) {
-  const auto& cfg = shard_.settings().streams;
+void StreamRelay::on_connect(core::StreamId id, std::string_view authority) {
+  const auto& cfg = server_.settings().streams;
   if (!cfg.enabled) {
     refuse(id, StreamRefusal::disabled);
     return;
@@ -88,16 +96,11 @@ void StreamRelay::on_connect(std::int64_t id, std::string_view authority) {
     refuse(id, StreamRefusal::rate);
     return;
   }
-  if (auto why = shard_.stream_target(*session, *dst); why != StreamRefusal::none) {
+  if (auto why = server_.rules().stream(*session, *dst); why != StreamRefusal::none) {
     refuse(id, why);
     return;
   }
-  sockaddr_in sa{};
-  sa.sin_family = AF_INET;
-  sa.sin_port = htons(dst->port);
-  sa.sin_addr.s_addr = htonl(dst->addr.value);
-  auto sock = core::TcpStream::connect(shard_.loop(),
-                                       core::Address::from(reinterpret_cast<const sockaddr*>(&sa), sizeof(sa)),
+  auto sock = core::TcpStream::connect(server_.loop(), core::Address::from(*dst),
                                        [this, id](int status) { on_connected(id, status); });
   if (!sock) {
     refuse(id, StreamRefusal::connect);
@@ -105,11 +108,11 @@ void StreamRelay::on_connect(std::int64_t id, std::string_view authority) {
   }
   auto t = std::make_unique<Tcp>();
   t->sock = std::move(*sock);
-  t->deadline = shard_.loop().now() + std::chrono::milliseconds(cfg.connect_timeout_ms);
+  t->deadline = server_.loop().now() + std::chrono::milliseconds(cfg.connect_timeout_ms);
   tcps_[id] = std::move(t);
 }
 
-void StreamRelay::on_connected(std::int64_t id, int status) {
+void StreamRelay::on_connected(core::StreamId id, int status) {
   auto it = tcps_.find(id);
   if (it == tcps_.end()) {
     return;
@@ -122,11 +125,11 @@ void StreamRelay::on_connected(std::int64_t id, int status) {
   Tcp* t = it->second.get();
   t->connected = true;
   t->counted = true;
-  t->active = shard_.loop().now();
-  shard_.stream_opened();
-  t->sock->read({[this, id](std::span<const std::uint8_t> d) { on_read(id, d); },
-                 [this, id](int st) { on_end(id, st); }},
-                rbuf_);
+  t->active = server_.loop().now();
+  server_.counters().streams.add();
+  server_.counters().streams_open.add();
+  t->sock->read(
+      {[this, id](std::span<const std::uint8_t> d) { on_read(id, d); }, [this, id](int st) { on_end(id, st); }}, rbuf_);
   auto early = std::move(t->early);
   for (const auto& d : early) {
     to_socket(id, d);
@@ -137,44 +140,44 @@ void StreamRelay::on_connected(std::int64_t id, int status) {
   if (t->early_fin) {
     t->sock->shutdown();
   }
-  if (port_ != nullptr) {
-    port_->accept(id);
+  if (carrier_ != nullptr) {
+    carrier_->accept(id);
   }
 }
 
-void StreamRelay::on_read(std::int64_t id, std::span<const std::uint8_t> data) {
+void StreamRelay::on_read(core::StreamId id, std::span<const std::uint8_t> data) {
   auto it = tcps_.find(id);
   if (it == tcps_.end()) {
     return;
   }
-  it->second->active = shard_.loop().now();
-  if (port_ == nullptr) {
+  it->second->active = server_.loop().now();
+  if (carrier_ == nullptr) {
     return;
   }
   if (Session* s = session_()) {
     s->stream_down += data.size();
   }
-  const bool more = port_->write(id, data);
+  const bool more = carrier_->write(id, data);
   if (auto again = tcps_.find(id); !more && again != tcps_.end()) {
     again->second->sock->pause();
     again->second->paused = true;
   }
 }
 
-void StreamRelay::on_end(std::int64_t id, int status) {
+void StreamRelay::on_end(core::StreamId id, int status) {
   if (status == UV_EOF) {
-    if (port_ != nullptr) {
-      port_->finish(id);
+    if (carrier_ != nullptr) {
+      carrier_->finish(id);
     }
     return;
   }
   close(id);
-  if (port_ != nullptr) {
-    port_->reset(id);
+  if (carrier_ != nullptr) {
+    carrier_->reset(id);
   }
 }
 
-void StreamRelay::on_data(std::int64_t id, std::span<const std::uint8_t> data) {
+void StreamRelay::on_data(core::StreamId id, std::span<const std::uint8_t> data) {
   auto it = tcps_.find(id);
   if (it == tcps_.end() || data.empty()) {
     return;
@@ -189,7 +192,7 @@ void StreamRelay::on_data(std::int64_t id, std::span<const std::uint8_t> data) {
   to_socket(id, data);
 }
 
-void StreamRelay::to_socket(std::int64_t id, std::span<const std::uint8_t> data) {
+void StreamRelay::to_socket(core::StreamId id, std::span<const std::uint8_t> data) {
   auto it = tcps_.find(id);
   if (it == tcps_.end()) {
     return;
@@ -202,25 +205,25 @@ void StreamRelay::to_socket(std::int64_t id, std::span<const std::uint8_t> data)
     }
     if (status < 0) {
       close(id);
-      if (port_ != nullptr) {
-        port_->reset(id);
+      if (carrier_ != nullptr) {
+        carrier_->reset(id);
       }
       return;
     }
-    w->second->active = shard_.loop().now();
-    if (port_ != nullptr) {
-      port_->consumed(id, n);
+    w->second->active = server_.loop().now();
+    if (carrier_ != nullptr) {
+      carrier_->consumed(id, n);
     }
   });
   if (!queued) {
     close(id);
-    if (port_ != nullptr) {
-      port_->reset(id);
+    if (carrier_ != nullptr) {
+      carrier_->reset(id);
     }
   }
 }
 
-void StreamRelay::on_fin(std::int64_t id) {
+void StreamRelay::on_fin(core::StreamId id) {
   auto it = tcps_.find(id);
   if (it == tcps_.end()) {
     return;
@@ -232,30 +235,30 @@ void StreamRelay::on_fin(std::int64_t id) {
   it->second->sock->shutdown();
 }
 
-void StreamRelay::on_closed(std::int64_t id) { close(id); }
+void StreamRelay::on_closed(core::StreamId id) { close(id); }
 
-void StreamRelay::on_writable(std::int64_t id) {
+void StreamRelay::on_writable(core::StreamId id) {
   if (auto it = tcps_.find(id); it != tcps_.end() && it->second->paused) {
     it->second->paused = false;
     it->second->sock->resume();
   }
 }
 
-void StreamRelay::close(std::int64_t id) {
+void StreamRelay::close(core::StreamId id) {
   auto it = tcps_.find(id);
   if (it == tcps_.end()) {
     return;
   }
   if (it->second->counted) {
-    shard_.stream_closed();
+    server_.counters().streams_open.sub();
   }
   tcps_.erase(it);
 }
 
 void StreamRelay::on_timer() {
-  const auto now = shard_.loop().now();
-  const auto idle = std::chrono::milliseconds(std::chrono::seconds(shard_.settings().streams.idle_timeout_s));
-  std::vector<std::pair<std::int64_t, bool>> expired;
+  const auto now = server_.loop().now();
+  const auto idle = std::chrono::milliseconds(std::chrono::seconds(server_.settings().streams.idle_timeout_s));
+  std::vector<std::pair<core::StreamId, bool>> expired;
   for (const auto& [id, t] : tcps_) {
     if (!t->connected && now > t->deadline) {
       expired.emplace_back(id, false);
@@ -266,8 +269,8 @@ void StreamRelay::on_timer() {
   for (const auto& [id, was_open] : expired) {
     close(id);
     if (was_open) {
-      if (port_ != nullptr) {
-        port_->reset(id);
+      if (carrier_ != nullptr) {
+        carrier_->reset(id);
       }
     } else {
       refuse(id, StreamRefusal::timeout);

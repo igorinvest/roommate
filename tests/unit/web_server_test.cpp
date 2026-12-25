@@ -65,15 +65,19 @@ TEST(WebServer, FindsTheSiteCertificate) {
 
 TEST(WebServer, SitesAreTheFirstNameOfEachHttpsServer) {
   const std::map<std::filesystem::path, std::string> files = {
-      {"/etc/nginx/a", "server { listen 80; server_name plain.test; }\nserver { listen 443 ssl; server_name a.test www.a.test; }\n"
-                       "server { listen 127.0.0.1:8443 ssl; server_name local.test; }\nserver { listen [::]:443 ssl; server_name b.test; }\n"}};
+      {"/etc/nginx/a",
+       "server { listen 80; server_name plain.test; }\nserver { listen 443 ssl; server_name a.test www.a.test; }\n"
+       "server { listen 127.0.0.1:8443 ssl; server_name local.test; }\nserver { listen [::]:443 ssl; server_name "
+       "b.test; }\n"}};
   EXPECT_EQ(nginx_sites(files, 443), (std::vector<std::string>{"a.test", "b.test"}));
 }
 
 TEST(WebServer, LinesPassTheHiddenPathToWhereRoommateListens) {
-  EXPECT_NE(nginx_lines("/p", "unix:/run/x.sock").find("location = /p {\n    proxy_pass http://unix:/run/x.sock:;"), std::string::npos);
+  EXPECT_NE(nginx_lines("/p", "unix:/run/x.sock").find("location = /p {\n    proxy_pass http://unix:/run/x.sock:;"),
+            std::string::npos);
   EXPECT_NE(nginx_lines("/p", "127.0.0.1:8080").find("proxy_pass http://127.0.0.1:8080;"), std::string::npos);
-  EXPECT_NE(caddy_lines("a.test", "/p", "unix:/run/x.sock").find("reverse_proxy unix//run/x.sock {"), std::string::npos);
+  EXPECT_NE(caddy_lines("a.test", "/p", "unix:/run/x.sock").find("reverse_proxy unix//run/x.sock {"),
+            std::string::npos);
   // Debian 13 has Caddy 2.6, which refuses the whole file for an option it does not know.
   EXPECT_EQ(caddy_lines("a.test", "/p", "unix:/run/x.sock").find("stream_timeout"), std::string::npos);
   EXPECT_NE(caddy_lines("a.test", "/p", "127.0.0.1:8080").find("reverse_proxy 127.0.0.1:8080 {"), std::string::npos);

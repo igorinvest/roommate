@@ -8,22 +8,12 @@
 #include <vector>
 
 #include "client/platform.hpp"
+#include "platform/common/state_file.hpp"
 #include "platform/linux/tun.hpp"
 
 namespace roommate::platform::lnx {
 
 std::vector<core::Ipv4Prefix> ranges_to_prefixes(const std::vector<core::capsule::IpRange>& ranges);
-
-class StateFile {
-public:
-  explicit StateFile(std::filesystem::path path) : path_(std::move(path)) {}
-  void add(const std::string& line);
-  void remove(const std::string& line);
-  const std::filesystem::path& path() const noexcept { return path_; }
-
-private:
-  std::filesystem::path path_;
-};
 
 core::Status cleanup_from_state(const std::filesystem::path& state);
 

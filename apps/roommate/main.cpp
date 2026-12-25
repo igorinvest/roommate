@@ -1,34 +1,34 @@
 #define TOML_EXCEPTIONS 0
 #include <algorithm>
-#include <optional>
 #include <charconv>
 #include <csignal>
-#include <ctime>
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 
+#include <fcntl.h>
 #include <pthread.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <sys/file.h>
-#include <fcntl.h>
 
 #include <toml++/toml.hpp>
 
 #include "app_error.hpp"
-#include "exit_codes.hpp"
-#include "thread_packet_flow.hpp"
-#include "fs.hpp"
-#include "messages.hpp"
 #include "client/client.hpp"
+#include "client/profile/import_link.hpp"
 #include "client/profile/profile.hpp"
 #include "core/base/base64.hpp"
-#include "client/profile/import_link.hpp"
 #include "core/transport/transport.hpp"
+#include "exit_codes.hpp"
+#include "fs.hpp"
+#include "messages.hpp"
+#include "thread_packet_flow.hpp"
 #if defined(__APPLE__)
 #include "platform/macos/client_net.hpp"
 namespace plat = roommate::platform::mac;
@@ -78,7 +78,8 @@ std::string closed_words(std::span<const roommate::log::LogField> fields) {
       (f.key == Field::reason ? why : detail) = *i;
     }
   }
-  const auto words = roommate::client::close_text(static_cast<roommate::client::WsClose>(why), static_cast<int>(detail));
+  const auto words =
+      roommate::client::close_text(static_cast<roommate::client::WsClose>(why), static_cast<int>(detail));
   return words.empty() ? "" : ": " + words;
 }
 
@@ -100,16 +101,27 @@ void log_sink(Level level, Event e, std::span<const roommate::log::LogField> fie
         s += " (attempt " + std::to_string(*i) + ')';
       } else if (e == Event::client_stats) {
         switch (f.key) {
-          case Field::bytes_in: s += " received " + mib(*i); break;
-          case Field::bytes_out: s += ", sent " + mib(*i); break;
-          case Field::padding: s += ", padding " + mib(*i); break;
-          case Field::dropped: s += ", dropped " + std::to_string(*i); break;
-          case Field::reconnects: s += ", reconnects " + std::to_string(*i); break;
+          case Field::bytes_in:
+            s += " received " + mib(*i);
+            break;
+          case Field::bytes_out:
+            s += ", sent " + mib(*i);
+            break;
+          case Field::padding:
+            s += ", padding " + mib(*i);
+            break;
+          case Field::dropped:
+            s += ", dropped " + std::to_string(*i);
+            break;
+          case Field::reconnects:
+            s += ", reconnects " + std::to_string(*i);
+            break;
           case Field::transport:
             s += *i == static_cast<std::int64_t>(roommate::core::transport::Use::quic) ? ", transport quic"
-                                                                                           : ", transport tcp";
+                                                                                       : ", transport tcp";
             break;
-          default: break;
+          default:
+            break;
         }
       } else if (verbose) {
         s += std::string(" ") + roommate::app::field_name(f.key) + '=' + std::to_string(*i);
@@ -120,7 +132,9 @@ void log_sink(Level level, Event e, std::span<const roommate::log::LogField> fie
 }
 
 int usage() {
-  std::fprintf(stderr, "usage: roommate up [-c CONFIG] [--via reality|websocket] [-v]\n       roommate services [-c CONFIG]\n       roommate cleanup [-c CONFIG]\n"
+  std::fprintf(stderr,
+               "usage: roommate up [-c CONFIG] [--via reality|websocket] [-v]\n       roommate services [-c CONFIG]\n  "
+               "     roommate cleanup [-c CONFIG]\n"
                "       roommate import LINK [-c CONFIG] [--force]\n");
   return exit_usage;
 }
@@ -140,27 +154,53 @@ struct Config {
 const char* problem_text(roommate::client::ProfileProblem p) {
   using roommate::client::ProfileProblem;
   switch (p) {
-    case ProfileProblem::syntax: return "not valid TOML";
-    case ProfileProblem::required: return "required";
-    case ProfileProblem::wrong_type: return "wrong type of value";
-    case ProfileProblem::out_of_range: return "out of range";
-    case ProfileProblem::not_a_choice: return "not one of the allowed values";
-    case ProfileProblem::bad_format: return "malformed";
+    case ProfileProblem::syntax:
+      return "not valid TOML";
+    case ProfileProblem::required:
+      return "required";
+    case ProfileProblem::wrong_type:
+      return "wrong type of value";
+    case ProfileProblem::out_of_range:
+      return "out of range";
+    case ProfileProblem::not_a_choice:
+      return "not one of the allowed values";
+    case ProfileProblem::bad_format:
+      return "malformed";
   }
   return "invalid";
 }
 
 const char* choices_of(const std::string& key) {
-  if (key == "reality") return " (or [websocket]: the way in to start with)";
-  if (key == "way") return " (reality or websocket)";
-  if (key == "routing") return " (listed or full)";
-  if (key == "dns") return " (server or keep)";
-  if (key == "reality.shaping") return " (reality or off)";
-  if (key == "data_path") return " (auto, packet or stream)";
-  if (key == "reality.port" || key == "websocket.port") return " (1-65535)";
-  if (key == "token") return " (32 characters)";
-  if (key == "secret" || key == "reality.public_key") return " (32 bytes in base64)";
-  if (key == "reality.short_id") return " (up to 16 hex digits)";
+  if (key == "reality") {
+    return " (or [websocket]: the way in to start with)";
+  }
+  if (key == "way") {
+    return " (reality or websocket)";
+  }
+  if (key == "routing") {
+    return " (listed or full)";
+  }
+  if (key == "dns") {
+    return " (server or keep)";
+  }
+  if (key == "reality.shaping") {
+    return " (reality or off)";
+  }
+  if (key == "data_path") {
+    return " (auto, packet or stream)";
+  }
+  if (key == "reality.port" || key == "websocket.port") {
+    return " (1-65535)";
+  }
+  if (key == "token") {
+    return " (32 characters)";
+  }
+  if (key == "secret" || key == "reality.public_key") {
+    return " (32 bytes in base64)";
+  }
+  if (key == "reality.short_id") {
+    return " (up to 16 hex digits)";
+  }
   return "";
 }
 
@@ -170,10 +210,10 @@ std::expected<Config, roommate::app::AppError> parse_config(const std::string& t
   auto profile = roommate::client::parse_profile(text);
   if (!profile) {
     const auto& e = profile.error();
-    const std::string where = e.problem == roommate::client::ProfileProblem::syntax
-                                  ? "line " + std::to_string(e.line)
-                                  : e.key;
-    return std::unexpected(roommate::app::AppError{source, where, std::string(problem_text(e.problem)) + choices_of(e.key)});
+    const std::string where =
+        e.problem == roommate::client::ProfileProblem::syntax ? "line " + std::to_string(e.line) : e.key;
+    return std::unexpected(
+        roommate::app::AppError{source, where, std::string(problem_text(e.problem)) + choices_of(e.key)});
   }
   if (ways) {
     (void)roommate::client::use_ways(*profile, *ways);
@@ -181,9 +221,10 @@ std::expected<Config, roommate::app::AppError> parse_config(const std::string& t
   if (via) {
     const auto known = profile->ways();
     if (std::find(known.begin(), known.end(), *via) == known.end()) {
-      return std::unexpected(roommate::app::AppError{
-          source, "", std::string("the server has not offered ") + roommate::client::way_name(*via) +
-                          (ways ? "" : "; connect once without --via to learn its ways in")});
+      return std::unexpected(
+          roommate::app::AppError{source, "",
+                                  std::string("the server has not offered ") + roommate::client::way_name(*via) +
+                                      (ways ? "" : "; connect once without --via to learn its ways in")});
     }
     profile->way = via;
   }
@@ -205,13 +246,12 @@ std::filesystem::path ways_path(std::filesystem::path config) { return config.re
 
 std::expected<Config, roommate::app::AppError> load(const std::filesystem::path& path,
                                                     std::optional<roommate::client::Way> via = std::nullopt) {
-  struct stat st {};
+  struct stat st{};
   if (::stat(path.c_str(), &st) != 0) {
     return std::unexpected(roommate::app::AppError{path.string(), "", "cannot read the file"});
   }
   if ((st.st_mode & 077) != 0) {
-    return std::unexpected(
-        roommate::app::AppError{path.string(), "", "must not be readable by others (chmod 600)"});
+    return std::unexpected(roommate::app::AppError{path.string(), "", "must not be readable by others (chmod 600)"});
   }
   auto text = roommate::app::read_file(path);
   if (!text) {
@@ -239,7 +279,7 @@ std::shared_ptr<roommate::client::PacketIO> make_packets(const std::string& name
 #endif
 }
 
-std::shared_ptr<roommate::client::NetworkSettings> make_network(std::shared_ptr<plat::StateFile> state) {
+std::shared_ptr<roommate::client::NetworkSettings> make_network(std::shared_ptr<roommate::platform::StateFile> state) {
 #if defined(__APPLE__)
   return std::make_shared<plat::ClientNetwork>(std::move(state), tag);
 #else
@@ -256,7 +296,8 @@ bool parse_routes(const std::string& list, std::vector<roommate::core::capsule::
     if (!p) {
       return false;
     }
-    out.push_back({roommate::core::capsule::IpAddress::v4(p->network()), roommate::core::capsule::IpAddress::v4(p->last()), 0});
+    out.push_back(
+        {roommate::core::capsule::IpAddress::v4(p->network()), roommate::core::capsule::IpAddress::v4(p->last()), 0});
     if (comma == std::string::npos) {
       break;
     }
@@ -271,7 +312,8 @@ bool parse_routes(const std::string& list, std::vector<roommate::core::capsule::
 int import_profile(const std::string& link, const std::filesystem::path& path, bool force) {
   auto text = roommate::client::import_link::parse(link);
   if (!text) {
-    line("error: not a Roommate VPN import link (it starts with " + std::string(roommate::client::import_link::prefix) + ")");
+    line("error: not a Roommate VPN import link (it starts with " + std::string(roommate::client::import_link::prefix) +
+         ")");
     return exit_config;
   }
   auto check = parse_config(*text, "the link");
@@ -303,8 +345,8 @@ int main(int argc, char** argv) {
     return usage();
   }
   const std::string cmd = argv[1];
-  std::filesystem::path config_path = std::filesystem::path(std::getenv("HOME") ? std::getenv("HOME") : "/root") /
-                                      ".config/roommate/client.toml";
+  std::filesystem::path config_path =
+      std::filesystem::path(std::getenv("HOME") ? std::getenv("HOME") : "/root") / ".config/roommate/client.toml";
   std::string test_routes;
   std::optional<roommate::client::Way> via;
   if (cmd == "import") {
@@ -385,10 +427,11 @@ int main(int argc, char** argv) {
   sigaddset(&sigs, SIGTERM);
   sigaddset(&sigs, SIGUSR1);
   sigaddset(&sigs, SIGHUP);
+  sigaddset(&sigs, SIGCONT);
   pthread_sigmask(SIG_BLOCK, &sigs, nullptr);
   std::signal(SIGPIPE, SIG_IGN);
 
-  auto state = std::make_shared<plat::StateFile>(cfg.state);
+  auto state = std::make_shared<roommate::platform::StateFile>(cfg.state);
   roommate::client::Platform platform;
   if (const char* v = std::getenv("ROOMMATE_TEST_PACKET_FLOW"); v != nullptr && std::string_view(v) == "1") {
     platform.flow = std::make_shared<roommate::app::ThreadPacketFlow>(make_packets(cfg.interface));
@@ -409,7 +452,7 @@ int main(int argc, char** argv) {
     if (!text || roommate::app::read_file(file) == *text) {
       return;
     }
-    struct stat st {};
+    struct stat st{};
     if (::stat(config_path.c_str(), &st) != 0 ||
         !roommate::app::write_file_atomic(file, *text, 0600, st.st_uid, st.st_gid)) {
       line("warning: cannot write " + file.string());
@@ -422,8 +465,7 @@ int main(int argc, char** argv) {
     }
     listed_any = true;
     for (const auto& svc : c.services) {
-      std::printf("%s\t%s\t%s\n", svc.id.c_str(), svc.name.c_str(),
-                  svc.selected ? "on" : "off");
+      std::printf("%s\t%s\t%s\n", svc.id.c_str(), svc.name.c_str(), svc.selected ? "on" : "off");
     }
     std::fflush(stdout);
   };
@@ -440,6 +482,10 @@ int main(int argc, char** argv) {
     for (;;) {
       int sig = 0;
       sigwait(&sigs, &sig);
+      if (sig == SIGCONT) {
+        (*client)->woke();
+        continue;
+      }
       if (sig == SIGHUP) {
         if (auto fresh = load(config_path)) {
           (*client)->select(fresh->settings.services);
@@ -468,8 +514,11 @@ int main(int argc, char** argv) {
     return exit_ok;
   }
   switch (r.error()) {
-    case roommate::core::Errc::auth_failed: return exit_auth;
-    case roommate::core::Errc::gave_up: return exit_gave_up;
-    default: return exit_runtime;
+    case roommate::core::Errc::auth_failed:
+      return exit_auth;
+    case roommate::core::Errc::gave_up:
+      return exit_gave_up;
+    default:
+      return exit_runtime;
   }
 }

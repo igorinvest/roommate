@@ -1,0 +1,46 @@
+#include "server/policy/routing.hpp"
+
+namespace roommate::server {
+
+std::vector<std::string> Routing::load(DestinationPolicy* policy) {
+  const auto catalog = policy != nullptr ? policy->catalog() : nullptr;
+  std::vector<std::string> rejected;
+  catalog_ = CatalogIndex::build(catalog.get(), &rejected);
+  return rejected;
+}
+
+std::vector<core::capsule::IpRange> Routing::routes(const Selection& s) const {
+  return listed() ? catalog_.routes(s, settings_.fake_range, settings_.gateway()) : settings_.routes;
+}
+
+std::vector<core::Ipv4> Routing::dns() const {
+  return listed() ? std::vector<core::Ipv4>{settings_.gateway()} : settings_.dns;
+}
+
+std::optional<core::proto::RouteCatalog> Routing::announcement() const {
+  if (!listed()) {
+    return std::nullopt;
+  }
+  return core::proto::RouteCatalog{catalog_.version(), catalog_.sha256()};
+}
+
+std::optional<core::proto::CatalogReply> Routing::catalog(const std::string& version) const {
+  if (!listed() || catalog_.version() != version) {
+    return std::nullopt;
+  }
+  return catalog_.wire();
+}
+
+void Routing::choose(Selection& s, const std::vector<std::string>& services) const {
+  if (listed()) {
+    catalog_.choose(s, services);
+  }
+}
+
+void Routing::update(Selection& s) const {
+  if (listed()) {
+    catalog_.update(s);
+  }
+}
+
+}

@@ -5,8 +5,8 @@
 #include <span>
 
 #include "core/base/errc.hpp"
-#include "core/io/loop.hpp"
 #include "core/io/address.hpp"
+#include "core/io/loop.hpp"
 
 namespace roommate::core {
 

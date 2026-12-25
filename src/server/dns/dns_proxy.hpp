@@ -1,6 +1,5 @@
 #pragma once
 
-#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -10,13 +9,14 @@
 #include <string>
 #include <unordered_map>
 
-#include "core/wire/auth.hpp"
+#include "core/base/net.hpp"
 #include "core/dns/dns.hpp"
 #include "core/io/loop.hpp"
-#include "core/base/net.hpp"
+#include "core/wire/auth.hpp"
 #include "core/wire/packet.hpp"
-#include "server/policy/catalog_index.hpp"
+#include "server/counter.hpp"
 #include "server/dns/fake_ip.hpp"
+#include "server/policy/catalog_index.hpp"
 
 namespace roommate::server {
 
@@ -38,10 +38,10 @@ struct DnsClient {
 };
 
 struct DnsCounters {
-  std::atomic<std::uint64_t> queries{0};
-  std::atomic<std::uint64_t> refused{0};
-  std::atomic<std::uint64_t> failed{0};
-  std::atomic<std::uint64_t> fake_ips{0};
+  Counter queries;
+  Counter refused;
+  Counter failed;
+  Counter fake_ips;
 };
 
 class DnsProxy {

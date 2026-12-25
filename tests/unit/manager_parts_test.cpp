@@ -7,9 +7,9 @@
 #include <openssl/nid.h>
 #include <openssl/sha.h>
 
-#include "keys.hpp"
 #include "admin/words.hpp"
 #include "core/base/base64.hpp"
+#include "keys.hpp"
 #include "roommated.hpp"
 
 namespace {
@@ -18,7 +18,7 @@ using namespace roommate;
 using namespace roommate::manager;
 
 TEST(AdminWords, QuotedWordsSplitBackTheSame) {
-  const std::vector<std::string> words{"roommated", "config", "set", "x", "it's a \"test\"", "", "$(reboot)",
+  const std::vector<std::string> words{"roommated", "config",    "set",       "x", "it's a \"test\"",   "", "$(reboot)",
                                        "a\\b",      "tab\there", "new\nline", "'", "plain-word_1.2:3@x"};
   const auto line = admin::command_line(words);
   auto back = admin::split_command(line);
@@ -42,7 +42,8 @@ TEST(ManagerKeys, FingerprintMatchesSshKeygen) {
   // ssh-keygen -lf of this key: SHA256:b40D11L3bvsfcw0ecgiYnnfmixVJzQZebTMjtbwe1Uc
   auto blob = core::base64::decode("AAAAC3NzaC1lZDI1NTE5AAAAILeh1MtSA7AloWHoclBLby0QO3XMey8UbeUxLcJVAJJg");
   ASSERT_TRUE(blob);
-  EXPECT_EQ(fingerprint_of_blob(std::string(blob->begin(), blob->end())), "SHA256:b40D11L3bvsfcw0ecgiYnnfmixVJzQZebTMjtbwe1Uc");
+  EXPECT_EQ(fingerprint_of_blob(std::string(blob->begin(), blob->end())),
+            "SHA256:b40D11L3bvsfcw0ecgiYnnfmixVJzQZebTMjtbwe1Uc");
 }
 
 // What a platform gives (a DER signature from a P-256 key) becomes what SSH sends, and it verifies.
@@ -96,7 +97,8 @@ TEST(ManagerKeys, AuthorizedKeysLines) {
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILeh1MtSA7AloWHoclBLby0QO3XMey8UbeUxLcJVAJJg admin@laptop\n"
       "command=\"/usr/sbin/roommated remote\",restrict ssh-ed25519 "
       "AAAAC3NzaC1lZDI1NTE5AAAAILeh1MtSA7AloWHoclBLby0QO3XMey8UbeUxLcJVAJJg roommate-app Phone 2026-12-23\n"
-      "from=\"10.0.0.1 ,x\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILeh1MtSA7AloWHoclBLby0QO3XMey8UbeUxLcJVAJJg roommate-app Mac 2026-12-01\n"
+      "from=\"10.0.0.1 ,x\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILeh1MtSA7AloWHoclBLby0QO3XMey8UbeUxLcJVAJJg "
+      "roommate-app Mac 2026-12-01\n"
       "\n";
   const auto lines = parse_authorized_keys(text);
   ASSERT_EQ(lines.size(), 5U);
@@ -115,7 +117,8 @@ TEST(ManagerKeys, AuthorizedKeysLines) {
 }
 
 TEST(ManagerReplies, ErrorReplyOnlyWhenNothingElse) {
-  EXPECT_TRUE(error_reply(R"({"error":{"key":"x","message":"m","file":""}})" "\n"));
+  EXPECT_TRUE(error_reply(R"({"error":{"key":"x","message":"m","file":""}})"
+                          "\n"));
   EXPECT_FALSE(error_reply(R"({"configured":false,"error":{"key":"","message":"m","file":""},"users":[]})"));
   EXPECT_FALSE(error_reply("not json"));
 }

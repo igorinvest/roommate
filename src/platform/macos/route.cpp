@@ -21,7 +21,9 @@ namespace {
 
 std::atomic<int> next_seq{1};
 
-std::size_t roundup(std::size_t n) { return n > 0 ? 1 + ((n - 1) | (sizeof(std::uint32_t) - 1)) : sizeof(std::uint32_t); }
+std::size_t roundup(std::size_t n) {
+  return n > 0 ? 1 + ((n - 1) | (sizeof(std::uint32_t) - 1)) : sizeof(std::uint32_t);
+}
 
 sockaddr_in in4(std::uint32_t v) {
   sockaddr_in sa{};

@@ -16,9 +16,9 @@ uint32_t roommate_lwip_rand(void);
 #define LWIP_PLATFORM_DIAG(x) \
   do {                        \
   } while (0)
-#define LWIP_PLATFORM_ASSERT(x)                     \
-  do {                                              \
+#define LWIP_PLATFORM_ASSERT(x)                   \
+  do {                                            \
     fprintf(stderr, "lwip assertion: %s\n", (x)); \
-    abort();                                        \
+    abort();                                      \
   } while (0)
 #define LWIP_TIMEVAL_PRIVATE 0

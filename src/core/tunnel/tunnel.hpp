@@ -6,10 +6,10 @@
 #include <span>
 #include <vector>
 
-#include "core/wire/capsule.hpp"
 #include "core/base/errc.hpp"
 #include "core/io/loop.hpp"
 #include "core/tunnel/shaping.hpp"
+#include "core/wire/capsule.hpp"
 
 namespace roommate::core {
 
@@ -75,7 +75,6 @@ public:
   bool send_packet(std::span<const std::uint8_t> packet, std::size_t padding) override;
   void set_batch_shaper(std::function<std::size_t(std::size_t)> f) override { shaper_ = std::move(f); }
   void flush();
-
 
 private:
   SendFn send_;

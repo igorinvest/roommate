@@ -3,7 +3,6 @@
 #include <algorithm>
 
 #include <arpa/inet.h>
-#include <netinet/in.h>
 
 #include "core/base/crypto.hpp"
 #include "core/io/udp.hpp"
@@ -27,16 +26,16 @@ DnsProxy::~DnsProxy() = default;
 
 void DnsProxy::query(const DnsClient& client, const core::packet::Udp4& udp) {
   using core::dns::Rcode;
-  counters_.queries.fetch_add(1, std::memory_order_relaxed);
+  counters_.queries.add();
   auto q = core::dns::parse_query(udp.payload);
   if (!q) {
-    counters_.failed.fetch_add(1, std::memory_order_relaxed);
+    counters_.failed.add();
     return;
   }
   const std::string* svc =
       client.selection != nullptr ? CatalogIndex::service_for(*client.selection, q->question.name) : nullptr;
   if (svc == nullptr || q->question.cls != core::dns::class_in) {
-    counters_.refused.fetch_add(1, std::memory_order_relaxed);
+    counters_.refused.add();
     reply(client, *q, udp.src_port, Rcode::refused, {});
     return;
   }
@@ -46,7 +45,7 @@ void DnsProxy::query(const DnsClient& client, const core::packet::Udp4& udp) {
   }
   const auto busy = inflight_.find(client.id);
   if (!settings_.upstream || (busy != inflight_.end() && busy->second >= settings_.max_inflight)) {
-    counters_.failed.fetch_add(1, std::memory_order_relaxed);
+    counters_.failed.add();
     reply(client, *q, udp.src_port, Rcode::servfail, {});
     return;
   }
@@ -57,26 +56,23 @@ void DnsProxy::query(const DnsClient& client, const core::packet::Udp4& udp) {
   p->port = udp.src_port;
   core::crypto::random_bytes(std::span(reinterpret_cast<std::uint8_t*>(&p->upstream_id), sizeof(p->upstream_id)));
   const auto key = next_++;
-  sockaddr_in sa{};
-  sa.sin_family = AF_INET;
-  sa.sin_port = htons(settings_.upstream_port);
-  sa.sin_addr.s_addr = htonl(settings_.upstream->value);
-  const auto to = core::Address::from(reinterpret_cast<const sockaddr*>(&sa), sizeof(sa));
-  auto sock = core::UdpSocket::connect(loop_, to, [this, key](std::span<const std::uint8_t> data, const core::Address&) {
-    auto it = pending_.find(key);
-    if (it == pending_.end()) {
-      return;
-    }
-    auto a = core::dns::parse_answer(data);
-    const auto& want = it->second->query.question;
-    if (!a || a->id != it->second->upstream_id || a->question.name != want.name || a->question.type != want.type) {
-      return;
-    }
-    done(key, a);
-  });
+  const auto to = core::Address::from(core::Endpoint{*settings_.upstream, settings_.upstream_port});
+  auto sock =
+      core::UdpSocket::connect(loop_, to, [this, key](std::span<const std::uint8_t> data, const core::Address&) {
+        auto it = pending_.find(key);
+        if (it == pending_.end()) {
+          return;
+        }
+        auto a = core::dns::parse_answer(data);
+        const auto& want = it->second->query.question;
+        if (!a || a->id != it->second->upstream_id || a->question.name != want.name || a->question.type != want.type) {
+          return;
+        }
+        done(key, a);
+      });
   const auto wire = core::dns::build_query(p->upstream_id, q->question);
   if (!sock || wire.empty() || !(*sock)->send(wire, to)) {
-    counters_.failed.fetch_add(1, std::memory_order_relaxed);
+    counters_.failed.add();
     reply(client, *q, udp.src_port, Rcode::servfail, {});
     return;
   }
@@ -100,7 +96,7 @@ void DnsProxy::done(std::uint64_t key, const std::optional<core::dns::Answer>& a
   }
   if (auto client = find_(p.session); client && client->selection != nullptr) {
     if (!answer || (answer->rcode != Rcode::noerror && answer->rcode != Rcode::nxdomain)) {
-      counters_.failed.fetch_add(1, std::memory_order_relaxed);
+      counters_.failed.add();
       reply(*client, p.query, p.port, Rcode::servfail, {});
     } else {
       std::vector<core::dns::Record> out;
@@ -167,7 +163,7 @@ void DnsProxy::count_fakes() {
   for (const auto& [user, f] : fakes_) {
     total += f.size();
   }
-  counters_.fake_ips.store(total, std::memory_order_relaxed);
+  counters_.fake_ips.set(total);
 }
 
 }

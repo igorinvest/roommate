@@ -76,8 +76,8 @@ SessionIdBytes seal(const Secrets& s, const Key& client_share, const Stamp& stam
   EVP_AEAD_CTX_zero(&ctx);
   std::size_t len = 0;
   if (EVP_AEAD_CTX_init(&ctx, EVP_aead_aes_256_gcm(), s.aead.data(), s.aead.size(), tag_size, nullptr) != 1 ||
-      EVP_AEAD_CTX_seal(&ctx, out.data(), &len, out.size(), s.nonce.data(), s.nonce.size(), plain.data(),
-                        plain.size(), client_share.data(), client_share.size()) != 1 ||
+      EVP_AEAD_CTX_seal(&ctx, out.data(), &len, out.size(), s.nonce.data(), s.nonce.size(), plain.data(), plain.size(),
+                        client_share.data(), client_share.size()) != 1 ||
       len != out.size()) {
     crypto::random_bytes(out);
   }
@@ -104,8 +104,8 @@ std::optional<Stamp> open(const Secrets& s, const Key& client_share, std::span<c
   }
   Stamp st;
   st.version = plain[0];
-  st.time = (std::uint32_t{plain[4]} << 24) | (std::uint32_t{plain[5]} << 16) | (std::uint32_t{plain[6]} << 8) |
-            plain[7];
+  st.time =
+      (std::uint32_t{plain[4]} << 24) | (std::uint32_t{plain[5]} << 16) | (std::uint32_t{plain[6]} << 8) | plain[7];
   std::memcpy(st.short_id.data(), plain.data() + 8, st.short_id.size());
   return st;
 }
@@ -157,7 +157,8 @@ CertKey::CertKey(CertKind kind) : kind_(kind) {
     const int bits = kind == CertKind::rsa2048 ? 2048 : kind == CertKind::rsa3072 ? 3072 : 4096;
     bssl::UniquePtr<RSA> rsa(RSA_new());
     bssl::UniquePtr<BIGNUM> e(BN_new());
-    if (!rsa || !e || BN_set_word(e.get(), RSA_F4) != 1 || RSA_generate_key_ex(rsa.get(), bits, e.get(), nullptr) != 1 ||
+    if (!rsa || !e || BN_set_word(e.get(), RSA_F4) != 1 ||
+        RSA_generate_key_ex(rsa.get(), bits, e.get(), nullptr) != 1 ||
         EVP_PKEY_assign_RSA(key.get(), rsa.release()) != 1) {
       return;
     }
@@ -165,8 +166,7 @@ CertKey::CertKey(CertKind kind) : kind_(kind) {
   CBB cbb;
   std::uint8_t* buf = nullptr;
   std::size_t len = 0;
-  if (CBB_init(&cbb, 256) == 1 && EVP_marshal_private_key(&cbb, key.get()) == 1 &&
-      CBB_finish(&cbb, &buf, &len) == 1) {
+  if (CBB_init(&cbb, 256) == 1 && EVP_marshal_private_key(&cbb, key.get()) == 1 && CBB_finish(&cbb, &buf, &len) == 1) {
     priv_.assign(buf, buf + len);
     OPENSSL_free(buf);
   } else {
@@ -201,10 +201,9 @@ std::vector<std::uint8_t> CertKey::build(std::string_view name, const Secrets& s
       BN_to_ASN1_INTEGER(bn.get(), X509_get_serialNumber(x.get())) == nullptr ||
       X509_gmtime_adj(X509_getm_notBefore(x.get()), -86400) == nullptr ||
       X509_gmtime_adj(X509_getm_notAfter(x.get()), cert_days * 86400) == nullptr ||
-      (!name.empty() &&
-       X509_NAME_add_entry_by_NID(subject, NID_commonName, MBSTRING_ASC,
-                                  reinterpret_cast<const unsigned char*>(name.data()),
-                                  static_cast<ossl_ssize_t>(name.size()), -1, 0) != 1) ||
+      (!name.empty() && X509_NAME_add_entry_by_NID(subject, NID_commonName, MBSTRING_ASC,
+                                                   reinterpret_cast<const unsigned char*>(name.data()),
+                                                   static_cast<ossl_ssize_t>(name.size()), -1, 0) != 1) ||
       X509_set_issuer_name(x.get(), subject) != 1 || X509_set_pubkey(x.get(), key.get()) != 1) {
     return der;
   }
@@ -218,8 +217,7 @@ std::vector<std::uint8_t> CertKey::build(std::string_view name, const Secrets& s
     static constexpr std::uint8_t sct_oid[] = {0x06, 0x0a, 0x2b, 0x06, 0x01, 0x04, 0x01, 0xd6, 0x79, 0x02, 0x04, 0x02};
     const std::uint8_t* op = sct_oid;
     bssl::UniquePtr<ASN1_OBJECT> obj(d2i_ASN1_OBJECT(nullptr, &op, sizeof(sct_oid)));
-    bssl::UniquePtr<X509_EXTENSION> ext(obj ? X509_EXTENSION_create_by_OBJ(nullptr, obj.get(), 0, oct.get())
-                                            : nullptr);
+    bssl::UniquePtr<X509_EXTENSION> ext(obj ? X509_EXTENSION_create_by_OBJ(nullptr, obj.get(), 0, oct.get()) : nullptr);
     if (!ext || X509_add_ext(x.get(), ext.get(), -1) != 1) {
       return der;
     }

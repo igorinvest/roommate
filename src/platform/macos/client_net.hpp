@@ -8,21 +8,11 @@
 #include <vector>
 
 #include "client/platform.hpp"
+#include "platform/common/state_file.hpp"
 #include "platform/macos/dns.hpp"
 #include "platform/macos/route.hpp"
 
 namespace roommate::platform::mac {
-
-class StateFile {
-public:
-  explicit StateFile(std::filesystem::path path) : path_(std::move(path)) {}
-  void add(const std::string& line);
-  void remove(const std::string& line);
-  const std::filesystem::path& path() const noexcept { return path_; }
-
-private:
-  std::filesystem::path path_;
-};
 
 core::Status cleanup_from_state(const std::filesystem::path& state, const std::string& tag);
 

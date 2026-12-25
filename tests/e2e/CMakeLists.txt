@@ -5,10 +5,19 @@ endif()
 if(TARGET roommate::client)
   add_executable(stream_probe stream_probe.cpp)
   target_link_libraries(stream_probe PRIVATE roommate::core roommate::client roommate::options)
+  add_executable(quic_swap_probe quic_swap_probe.cpp)
+  target_link_libraries(quic_swap_probe PRIVATE roommate::core roommate::client roommate::options)
 endif()
 if(TARGET roommate::manager)
   add_executable(manager_driver manager_driver.cpp)
   target_link_libraries(manager_driver PRIVATE roommate::manager roommate_tls)
+endif()
+
+# The internet around the suites. Linked only to libraries, never to Roommate's own code, which it judges.
+if(ROOMMATE_LINUX)
+  add_executable(net_helper net_helper/main.cpp net_helper/servers.cpp net_helper/clients.cpp
+                            net_helper/capture.cpp net_helper/h3_get.cpp)
+  target_link_libraries(net_helper PRIVATE roommate_quic roommate_tls roommate::options)
 endif()
 
 # The suites, for `sudo ctest -L e2e` (Linux, root: they create network namespaces). Run without

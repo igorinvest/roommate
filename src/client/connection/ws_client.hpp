@@ -13,11 +13,13 @@
 
 #include "client/close_reason.hpp"
 #include "core/base/errc.hpp"
-#include "core/io/loop.hpp"
-#include "core/wire/capsule.hpp"
+#include "core/base/lifetime.hpp"
 #include "core/base/net.hpp"
-#include "core/reality/reality.hpp"
+#include "core/io/loop.hpp"
+#include "core/io/streams.hpp"
 #include "core/io/tcp.hpp"
+#include "core/reality/reality.hpp"
+#include "core/wire/capsule.hpp"
 
 typedef struct ssl_st SSL;
 typedef struct ssl_ctx_st SSL_CTX;
@@ -55,16 +57,6 @@ public:
     std::function<void(WsClose, int)> on_close;
   };
 
-  // TCP streams (HTTP/2 CONNECT host:port) over REALITY or WS. Data must be acknowledged with
-  // stream_consumed() once it has been taken; that opens the server's window again.
-  struct StreamCallbacks {
-    std::function<void(std::int32_t, int)> on_response;
-    std::function<void(std::int32_t, std::span<const std::uint8_t>)> on_data;
-    std::function<void(std::int32_t)> on_fin;
-    std::function<void(std::int32_t)> on_closed;
-    std::function<void(std::int32_t)> on_writable;
-  };
-
   WsClient(core::Loop& loop, WsTarget target, Callbacks cb, std::function<void(int fd)> protect = nullptr);
   ~WsClient();
   WsClient(const WsClient&) = delete;
@@ -76,17 +68,13 @@ public:
   void close(std::uint16_t code = 1000);
   std::size_t buffered() const noexcept { return pending_write_bytes_; }
 
-  void set_stream_callbacks(StreamCallbacks cb) { scb_ = std::move(cb); }
+  // The TCP streams of this connection, from on_open until it closes; null otherwise.
+  core::StreamCarrier* streams() const noexcept;
   // Stream shaping, used by the HTTP/2 session of the next connection.
   void set_stream_padding(std::function<std::size_t(std::size_t, std::size_t)> f, std::uint64_t padding_type) {
     stream_padding_ = std::move(f);
     padding_type_ = padding_type;
   }
-  core::Result<std::int32_t> open_stream(std::string_view authority);
-  bool stream_write(std::int32_t id, std::span<const std::uint8_t> data);
-  void stream_finish(std::int32_t id);
-  void stream_reset(std::int32_t id);
-  void stream_consumed(std::int32_t id, std::size_t n);
   bool open() const noexcept { return state_ == State::open; }
 
   static constexpr std::size_t max_message = 1024 * 1024 + 4096;
@@ -128,7 +116,6 @@ private:
   core::Loop& loop_;
   WsTarget target_;
   Callbacks cb_;
-  StreamCallbacks scb_;
   std::function<std::size_t(std::size_t, std::size_t)> stream_padding_;
   std::uint64_t padding_type_ = 0x2b7e5ad1;
   std::function<void(int)> protect_;
@@ -143,7 +130,7 @@ private:
   std::vector<std::uint8_t> message_;
   std::uint8_t message_opcode_ = 0;
   std::size_t pending_write_bytes_ = 0;
-  std::shared_ptr<bool> alive_;
+  core::Lifetime lifetime_;
   std::optional<core::reality::Secrets> secrets_;
   std::shared_ptr<core::capsule::StreamReader> reader_;
   std::unique_ptr<core::h2::Http2Session> h2_;

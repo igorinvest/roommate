@@ -14,6 +14,8 @@ extern "C" {
 #include "lwip/timeouts.h"
 }
 
+#include "client/streams/lwip_callbacks.hpp"
+
 namespace roommate::client {
 
 namespace {
@@ -49,8 +51,8 @@ struct StreamStack::Flow {
 
   Key key;
   State state = State::pending;
-  StreamCarrier* carrier = nullptr;
-  std::int64_t id = -1;
+  core::StreamCarrier* carrier = nullptr;
+  core::StreamId id = -1;
   std::uint32_t syn_seq = 0;
   std::vector<std::uint8_t> syn;
   bool fed = false;
@@ -102,7 +104,7 @@ bool StreamStack::start(unsigned mtu) {
     netif_.reset();
     return false;
   }
-  netif_->output = &StreamStack::netif_output;
+  netif_->output = &Lwip::output;
   netif_->mtu = static_cast<u16_t>(mtu);
   netif_set_default(netif_.get());
   netif_set_link_up(netif_.get());
@@ -121,8 +123,7 @@ bool StreamStack::start(unsigned mtu) {
     tcp_abort(l);
     return false;
   }
-  tcp_arg(listener_, this);
-  tcp_accept(listener_, &StreamStack::on_accept);
+  Lwip::listen(listener_, this);
   g_stack_alive = true;
 
   timer_.start(std::chrono::milliseconds(250), std::chrono::milliseconds(250), [this] {
@@ -140,8 +141,7 @@ StreamStack::~StreamStack() {
   carrier_ = nullptr;
   abort_all();
   if (listener_ != nullptr) {
-    tcp_arg(listener_, nullptr);
-    tcp_accept(listener_, nullptr);
+    Lwip::listen(listener_, nullptr);
     tcp_close(listener_);
   }
   if (netif_) {
@@ -253,12 +253,12 @@ void StreamStack::refuse_syn(const Flow& f) {
   tcp_rst_netif(netif_.get(), 0, f.syn_seq + 1, &local, &remote, f.key.dport, f.key.sport);
 }
 
-StreamStack::Flow* StreamStack::by_id(StreamCarrier* c, std::int64_t id) {
+StreamStack::Flow* StreamStack::by_id(core::StreamCarrier* c, core::StreamId id) {
   auto it = ids_.find({c, id});
   return it == ids_.end() ? nullptr : it->second;
 }
 
-void StreamStack::on_response(StreamCarrier* c, std::int64_t id, int status) {
+void StreamStack::on_response(core::StreamCarrier* c, core::StreamId id, int status) {
   Flow* f = by_id(c, id);
   if (f == nullptr || f->state != Flow::State::pending) {
     return;
@@ -276,7 +276,7 @@ void StreamStack::on_response(StreamCarrier* c, std::int64_t id, int status) {
   settle();
 }
 
-void StreamStack::on_data(StreamCarrier* c, std::int64_t id, std::span<const std::uint8_t> data) {
+void StreamStack::on_data(core::StreamCarrier* c, core::StreamId id, std::span<const std::uint8_t> data) {
   Flow* f = by_id(c, id);
   if (f == nullptr || f->down_fin || data.empty()) {
     return;
@@ -286,7 +286,7 @@ void StreamStack::on_data(StreamCarrier* c, std::int64_t id, std::span<const std
   settle();
 }
 
-void StreamStack::on_fin(StreamCarrier* c, std::int64_t id) {
+void StreamStack::on_fin(core::StreamCarrier* c, core::StreamId id) {
   Flow* f = by_id(c, id);
   if (f == nullptr || f->down_fin) {
     return;
@@ -296,7 +296,7 @@ void StreamStack::on_fin(StreamCarrier* c, std::int64_t id) {
   settle();
 }
 
-void StreamStack::on_closed(StreamCarrier* c, std::int64_t id) {
+void StreamStack::on_closed(core::StreamCarrier* c, core::StreamId id) {
   Flow* f = by_id(c, id);
   if (f == nullptr) {
     return;
@@ -310,7 +310,7 @@ void StreamStack::on_closed(StreamCarrier* c, std::int64_t id) {
   settle();
 }
 
-void StreamStack::on_writable(StreamCarrier* c, std::int64_t id) {
+void StreamStack::on_writable(core::StreamCarrier* c, core::StreamId id) {
   Flow* f = by_id(c, id);
   if (f == nullptr || !f->paused) {
     return;
@@ -336,7 +336,6 @@ void StreamStack::pump(Flow* f) {
   if (f->pcb == nullptr) {
     return;
   }
-  std::size_t sent = 0;
   while (f->down_off < f->down.size()) {
     const std::size_t room = tcp_sndbuf(f->pcb);
     if (room == 0) {
@@ -347,17 +346,13 @@ void StreamStack::pump(Flow* f) {
       break;
     }
     f->down_off += n;
-    sent += n;
   }
   if (f->down_off == f->down.size()) {
-    f->down.clear();
+    std::vector<std::uint8_t>().swap(f->down);
     f->down_off = 0;
   } else if (f->down_off > 65536 && f->down_off * 2 > f->down.size()) {
     f->down.erase(f->down.begin(), f->down.begin() + static_cast<std::ptrdiff_t>(f->down_off));
     f->down_off = 0;
-  }
-  if (sent > 0 && !f->stream_closed && f->carrier != nullptr) {
-    f->carrier->consumed(f->id, sent);
   }
   if (f->down.empty() && f->down_fin && !f->fin_sent && f->pcb != nullptr) {
     if (tcp_shutdown(f->pcb, 0, 1) == ERR_OK) {
@@ -374,11 +369,18 @@ void StreamStack::pump(Flow* f) {
 
 namespace {
 
-void detach(tcp_pcb* pcb) {
-  tcp_arg(pcb, nullptr);
-  tcp_recv(pcb, nullptr);
-  tcp_sent(pcb, nullptr);
-  tcp_err(pcb, nullptr);
+// lwIP keeps a closed connection for two minutes, for stray packets of a real network, and would refuse a new
+// one from the same port. The app has started that new one, so the old one is over (RFC 1122, 4.2.2.13).
+void forget_closed(std::uint32_t src, std::uint32_t dst, std::uint16_t sport, std::uint16_t dport) {
+  for (tcp_pcb* list : {tcp_tw_pcbs, tcp_active_pcbs}) {
+    for (tcp_pcb* pcb = list; pcb != nullptr; pcb = pcb->next) {
+      if (pcb->remote_port == sport && pcb->local_port == dport && ip4_addr_get_u32(ip_2_ip4(&pcb->remote_ip)) == src &&
+          ip4_addr_get_u32(ip_2_ip4(&pcb->local_ip)) == dst) {
+        tcp_abort(pcb);
+        return;
+      }
+    }
+  }
 }
 
 }
@@ -397,6 +399,7 @@ void StreamStack::check(Flow* f) {
     f->fed = true;
     auto syn = std::move(f->syn);
     f->syn.clear();
+    forget_closed(f->key.src, f->key.dst, f->key.sport, f->key.dport);
     feed(syn);
     return;
   }
@@ -404,7 +407,7 @@ void StreamStack::check(Flow* f) {
     ack(f);  // tcp_close resets a connection whose data was not all acknowledged
     tcp_pcb* pcb = f->pcb;
     f->pcb = nullptr;
-    detach(pcb);
+    Lwip::detach(pcb);
     if (tcp_close(pcb) != ERR_OK) {
       tcp_abort(pcb);
     }
@@ -433,7 +436,7 @@ void StreamStack::drop(Flow* f) {
   if (f->pcb != nullptr) {
     tcp_pcb* pcb = f->pcb;
     f->pcb = nullptr;
-    detach(pcb);
+    Lwip::detach(pcb);
     tcp_abort(pcb);
   } else if (f->state == Flow::State::pending) {
     refuse_syn(*f);
@@ -461,7 +464,7 @@ void StreamStack::erase(Flow* f) {
 }
 
 // The carrier's streams are gone with its connection: nothing to reset, the apps get a RST.
-void StreamStack::remove_carrier(StreamCarrier* carrier) {
+void StreamStack::remove_carrier(core::StreamCarrier* carrier) {
   if (carrier == nullptr) {
     return;
   }
@@ -480,7 +483,7 @@ void StreamStack::remove_carrier(StreamCarrier* carrier) {
   std::erase_if(ids_, [carrier](const auto& e) { return e.first.first == carrier; });
   for (auto& f : gone) {
     if (f->pcb != nullptr) {
-      detach(f->pcb);
+      Lwip::detach(f->pcb);
       tcp_abort(f->pcb);
       f->pcb = nullptr;
     } else if (f->state == Flow::State::pending) {
@@ -496,7 +499,7 @@ void StreamStack::abort_all() {
   later_.clear();
   for (auto& [k, f] : flows) {
     if (f->pcb != nullptr) {
-      detach(f->pcb);
+      Lwip::detach(f->pcb);
       tcp_abort(f->pcb);
       f->pcb = nullptr;
     } else if (f->state == Flow::State::pending) {
@@ -524,114 +527,80 @@ void StreamStack::sweep() {
   }
 }
 
-err_t StreamStack::on_accept(void* arg, tcp_pcb* pcb, err_t err) {
-  auto* self = static_cast<StreamStack*>(arg);
-  if (self == nullptr || pcb == nullptr || err != ERR_OK) {
-    return ERR_VAL;
-  }
+// lwIP has the app's answer to its SYN: the connection is open. False when no flow waits for it.
+bool StreamStack::on_accept(tcp_pcb* pcb) {
   Key k;
   k.src = ip4_addr_get_u32(ip_2_ip4(&pcb->remote_ip));
   k.dst = ip4_addr_get_u32(ip_2_ip4(&pcb->local_ip));
   k.sport = pcb->remote_port;
   k.dport = pcb->local_port;
-  auto it = self->flows_.find(k);
-  if (it == self->flows_.end() || it->second->state != Flow::State::accepting) {
+  auto it = flows_.find(k);
+  if (it == flows_.end() || it->second->state != Flow::State::accepting) {
     tcp_abort(pcb);
-    return ERR_ABRT;
+    return false;
   }
   Flow* f = it->second.get();
   f->pcb = pcb;
   f->state = Flow::State::open;
-  tcp_arg(pcb, f);
-  tcp_recv(pcb, &StreamStack::on_recv);
-  tcp_sent(pcb, &StreamStack::on_sent);
-  tcp_err(pcb, &StreamStack::on_err);
+  Lwip::attach(pcb, f);
   tcp_nagle_disable(pcb);
-  self->pump(f);
+  pump(f);
   if (f->stream_closed) {
-    self->check(f);
+    check(f);
   }
-  return ERR_OK;
+  return true;
 }
 
-namespace {
-StreamStack* stack_of(tcp_pcb* pcb) {
-  return pcb == nullptr ? nullptr : static_cast<StreamStack*>(netif_default != nullptr ? netif_default->state : nullptr);
-}
-}
-
-err_t StreamStack::on_recv(void* arg, tcp_pcb* pcb, pbuf* p, err_t) {
-  auto* f = static_cast<Flow*>(arg);
-  StreamStack* self = stack_of(pcb);
-  if (f == nullptr || self == nullptr) {
-    if (p != nullptr) {
-      tcp_recved(pcb, p->tot_len);
-      pbuf_free(p);
-    }
-    return ERR_OK;
-  }
-  if (p == nullptr) {
-    if (!f->up_fin) {
-      f->up_fin = true;
-      if (!f->stream_closed && f->carrier != nullptr) {
-        f->carrier->finish(f->id);
-      }
-    }
-    self->check(f);
-    return ERR_OK;
-  }
+void StreamStack::on_app_data(Flow* f, const pbuf* p) {
   const std::size_t len = p->tot_len;
   if (f->stream_closed || f->up_fin || f->carrier == nullptr) {
-    tcp_recved(pcb, static_cast<u16_t>(len));
-    pbuf_free(p);
+    tcp_recved(f->pcb, static_cast<u16_t>(len));
     f->kill = true;
-    self->check(f);
-    return ERR_OK;
+    check(f);
+    return;
   }
-  self->ibuf_.resize(len);
-  pbuf_copy_partial(p, self->ibuf_.data(), static_cast<u16_t>(len), 0);
-  pbuf_free(p);
+  ibuf_.resize(len);
+  pbuf_copy_partial(p, ibuf_.data(), static_cast<u16_t>(len), 0);
   f->unacked += len;
-  if (!f->carrier->write(f->id, self->ibuf_)) {
+  if (!f->carrier->write(f->id, ibuf_)) {
     f->paused = true;
   }
   if (!f->paused) {
-    self->ack(f);
+    ack(f);
   }
-  return ERR_OK;
 }
 
-err_t StreamStack::on_sent(void* arg, tcp_pcb* pcb, u16_t) {
-  auto* f = static_cast<Flow*>(arg);
-  StreamStack* self = stack_of(pcb);
-  if (f != nullptr && self != nullptr) {
-    self->pump(f);
+void StreamStack::on_app_fin(Flow* f) {
+  if (!f->up_fin) {
+    f->up_fin = true;
+    if (!f->stream_closed && f->carrier != nullptr) {
+      f->carrier->finish(f->id);
+    }
   }
-  return ERR_OK;
+  check(f);
 }
 
-void StreamStack::on_err(void* arg, err_t) {
-  auto* f = static_cast<Flow*>(arg);
-  StreamStack* self = netif_default != nullptr ? static_cast<StreamStack*>(netif_default->state) : nullptr;
-  if (f == nullptr || self == nullptr) {
-    return;
+// The app has the bytes. Only now does the server get to send more: what waits in lwIP counts too, so an
+// app that stops reading holds no more than its stream's window.
+void StreamStack::on_app_took(Flow* f, std::size_t n) {
+  if (!f->stream_closed && f->carrier != nullptr) {
+    f->carrier->consumed(f->id, n);
   }
+  pump(f);
+}
+
+void StreamStack::on_app_gone(Flow* f) {
   f->pcb = nullptr;  // lwIP has freed it
   f->kill = true;
-  self->check(f);
+  check(f);
 }
 
-err_t StreamStack::netif_output(struct netif* nif, pbuf* p, const ip4_addr_t*) {
-  auto* self = static_cast<StreamStack*>(nif->state);
-  if (self == nullptr || p == nullptr) {
-    return ERR_OK;
+void StreamStack::to_app(const pbuf* p) {
+  obuf_.resize(p->tot_len);
+  pbuf_copy_partial(p, obuf_.data(), p->tot_len, 0);
+  if (out_) {
+    out_(obuf_);
   }
-  self->obuf_.resize(p->tot_len);
-  pbuf_copy_partial(p, self->obuf_.data(), p->tot_len, 0);
-  if (self->out_) {
-    self->out_(self->obuf_);
-  }
-  return ERR_OK;
 }
 
 }

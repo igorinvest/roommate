@@ -75,13 +75,9 @@ bool Loop::in_loop_thread() const noexcept {
   return uv_thread_equal(&self, &thread_) != 0;
 }
 
-std::chrono::milliseconds Loop::now() const noexcept {
-  return std::chrono::milliseconds{uv_now(&loop_)};
-}
+std::chrono::milliseconds Loop::now() const noexcept { return std::chrono::milliseconds{uv_now(&loop_)}; }
 
-void Loop::on_async(uv_async_t* handle) {
-  static_cast<Loop*>(handle->data)->drain();
-}
+void Loop::on_async(uv_async_t* handle) { static_cast<Loop*>(handle->data)->drain(); }
 
 void Loop::drain() {
   std::vector<Task> tasks;
@@ -129,8 +125,6 @@ void Timer::start(std::chrono::milliseconds timeout, std::chrono::milliseconds r
 
 void Timer::stop() { uv_timer_stop(&state_->handle); }
 
-bool Timer::active() const noexcept {
-  return uv_is_active(reinterpret_cast<const uv_handle_t*>(&state_->handle)) != 0;
-}
+bool Timer::active() const noexcept { return uv_is_active(reinterpret_cast<const uv_handle_t*>(&state_->handle)) != 0; }
 
 }

@@ -30,7 +30,7 @@ std::expected<std::optional<std::string>, ProfileError> text(const toml::table& 
 }
 
 std::expected<std::optional<std::int64_t>, ProfileError> number(const toml::table& t, std::string_view key,
-                                                                 std::int64_t min, std::int64_t max) {
+                                                                std::int64_t min, std::int64_t max) {
   const auto* n = find(t, key);
   if (n == nullptr) {
     return std::optional<std::int64_t>{};
@@ -67,11 +67,21 @@ std::string toml_quoted(std::string_view s) {
   std::string out = "\"";
   for (char c : s) {
     switch (c) {
-      case '"': out += "\\\""; break;
-      case '\\': out += "\\\\"; break;
-      case '\n': out += "\\n"; break;
-      case '\r': out += "\\r"; break;
-      case '\t': out += "\\t"; break;
+      case '"':
+        out += "\\\"";
+        break;
+      case '\\':
+        out += "\\\\";
+        break;
+      case '\n':
+        out += "\\n";
+        break;
+      case '\r':
+        out += "\\r";
+        break;
+      case '\t':
+        out += "\\t";
+        break;
       default:
         if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f) {
           static constexpr char digits[] = "0123456789ABCDEF";
@@ -291,9 +301,10 @@ std::expected<Profile, ProfileError> parse_profile(std::string_view source) {
   ROOMMATE_TRY(token, text(t, "token"));
   ROOMMATE_TRY(secret, text(t, "secret"));
   ROOMMATE_TRY(dns, (choice<bool>(t, "dns", {{"server", true}, {"keep", false}})));
-  ROOMMATE_TRY(data_path, (choice<DataPath>(t, "data_path", {{"auto", DataPath::automatic},
-                                                             {"packet", DataPath::packet},
-                                                             {"stream", DataPath::stream}})));
+  ROOMMATE_TRY(
+      data_path,
+      (choice<DataPath>(t, "data_path",
+                        {{"auto", DataPath::automatic}, {"packet", DataPath::packet}, {"stream", DataPath::stream}})));
   ROOMMATE_TRY(max_reconnects, number(t, "max_reconnects", 0, 1000000));
   ROOMMATE_TRY(stats_interval, number(t, "stats_interval_s", 0, 86400));
   ROOMMATE_TRY(routing, (choice<Routing>(t, "routing", {{"listed", Routing::listed}, {"full", Routing::full}})));
@@ -458,7 +469,8 @@ std::optional<std::string> learned_ways(const core::proto::Ways& told, const Pro
     w.pin = s->pin;
     w.quic_offered = s->quic;
     // The address that works from this device, when the profile has one for the same site.
-    if (p.websocket && (s->host.empty() || (p.websocket->sni.empty() ? p.websocket->server : p.websocket->sni) == w.server)) {
+    if (p.websocket &&
+        (s->host.empty() || (p.websocket->sni.empty() ? p.websocket->server : p.websocket->sni) == w.server)) {
       w.server = p.websocket->server;
       w.sni = p.websocket->sni;
     }

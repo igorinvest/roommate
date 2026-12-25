@@ -49,7 +49,8 @@ void close_state(StreamState* s) {
     uv_read_stop(stream_of(s));
     s->reading = false;
   }
-  uv_close(reinterpret_cast<uv_handle_t*>(&s->handle), [](uv_handle_t* h) { delete static_cast<StreamState*>(h->data); });
+  uv_close(reinterpret_cast<uv_handle_t*>(&s->handle),
+           [](uv_handle_t* h) { delete static_cast<StreamState*>(h->data); });
 }
 
 void start_reading(StreamState* s) {
@@ -262,7 +263,8 @@ void TcpListener::close() {
     return;
   }
   state_->on_connection = nullptr;
-  uv_close(reinterpret_cast<uv_handle_t*>(&state_->handle), [](uv_handle_t* h) { delete static_cast<State*>(h->data); });
+  uv_close(reinterpret_cast<uv_handle_t*>(&state_->handle),
+           [](uv_handle_t* h) { delete static_cast<State*>(h->data); });
   state_ = nullptr;
 }
 

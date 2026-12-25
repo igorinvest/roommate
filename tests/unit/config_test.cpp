@@ -4,8 +4,8 @@
 
 #include <filesystem>
 
-#include "client/profile/profile.hpp"
 #include "certificate.hpp"
+#include "client/profile/profile.hpp"
 #include "config.hpp"
 #include "core/base/pin.hpp"
 #include "fs.hpp"
@@ -67,6 +67,7 @@ TEST(ServerConfig, EachKeyNamesItselfWhenWrong) {
       {base + "dns = [\"1.1.1\"]\n" + ws_on, "tunnel.dns"},
       {base + "interface = \"a-very-long-interface-name\"\n" + ws_on, "tunnel.interface"},
       {base + "max_streams = 0\n" + ws_on, "tunnel.max_streams"},
+      {base + "max_devices = 0\n" + ws_on, "tunnel.max_devices"},
       {base + "blocked_ports = [0]\n" + ws_on, "tunnel.blocked_ports"},
       {base + "allowed_ports = []\n" + ws_on, "tunnel.allowed_ports"},
       {base + "allowed_ports = [443]\n" + ws_on, "tunnel.allowed_ports"},
@@ -80,10 +81,12 @@ TEST(ServerConfig, EachKeyNamesItselfWhenWrong) {
       {base + "[websocket]\ncert = \"c\"\n", "websocket.certificate"},
       {base + "[websocket]\ncertificate = \"files\"\ncert = \"c\"\n", "websocket.key"},
       {base + "[websocket]\ncertificate = \"some\"\n", "websocket.certificate"},
-      {base + "[websocket]\ncertificate = \"web-server\"\nkey = \"k\"\n[quic]\nlisten = \"0.0.0.0:443\"\n", "websocket.cert"},
+      {base + "[websocket]\ncertificate = \"web-server\"\nkey = \"k\"\n[quic]\nlisten = \"0.0.0.0:443\"\n",
+       "websocket.cert"},
       {base + "[websocket]\ncongestion = \"reno\"\n", "websocket.congestion"},
       {base + "[reality]\nserver_names = [\"a.test\"]\n", "reality.target"},
-      {base + "[reality]\ntarget = \"127.0.0.1:443\"\nprivate_key = \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\"\nshort_ids = [\"aa\"]\n",
+      {base + "[reality]\ntarget = \"127.0.0.1:443\"\nprivate_key = "
+              "\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\"\nshort_ids = [\"aa\"]\n",
        "reality.server_names"},
       {base + reality_on + "max_time_diff_s = 5\n", "reality.max_time_diff_s"},
       {base + "[reality]\ntarget = \"a.test:99999\"\n", "reality.target"},
@@ -142,34 +145,22 @@ TEST(ServerConfig, DefaultsAreTheOnesShown) {
 }
 
 TEST(ServerConfig, SiteNameFollowsTheTarget) {
-  const auto c = parse_config(base + "[reality]\ntarget = \"WWW.site.test\"\nserver_names = []\n"
-                              "private_key = \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\"\nshort_ids = [\"aa\"]\n", "s");
+  const auto c =
+      parse_config(base +
+                       "[reality]\ntarget = \"WWW.site.test\"\nserver_names = []\n"
+                       "private_key = \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\"\nshort_ids = [\"aa\"]\n",
+                   "s");
   ASSERT_TRUE(c) << c.error().text();
   EXPECT_EQ(c->server.reality->target_port, 443);
   EXPECT_EQ(c->server.reality->server_names, std::vector<std::string>{"www.site.test"});
 }
 
-TEST(ServerConfig, PortDefaultsAreTheOnesListed) {
-  const auto unset = parse_config(base + ws_on, "s");
-  ASSERT_TRUE(unset) << unset.error().text();
-  const auto& ports = unset->server.ports;
-  EXPECT_EQ(ports.blocked, std::vector<std::uint16_t>{25});
-  EXPECT_FALSE(ports.only_allowed);
-  // `config keys` and the app show this text as the default.
-  std::string shown;
-  for (const auto& r : ports.allowed) {
-    shown += (shown.empty() ? "" : ", ") + std::to_string(r.first) + (r.last == r.first ? "" : "-" + std::to_string(r.last));
-  }
-  EXPECT_EQ(find_key("tunnel.allowed_ports")->fallback, shown);
-  EXPECT_EQ(find_key("tunnel.blocked_ports")->fallback, "25");
-  const auto none = parse_config(base + "blocked_ports = []\n" + ws_on, "s");
-  ASSERT_TRUE(none) << none.error().text();
-  EXPECT_TRUE(none->server.ports.blocked.empty());
-}
-
 TEST(ServerConfig, ValuesReachTheServerSettings) {
-  auto c = parse_config(base + "mtu = 1400\ndns = [\"9.9.9.9\"]\nstreams = false\nblocked_ports = [26]\nonly_allowed_ports = true\nallowed_ports = [\"22\", \"5228-5230\"]\n" +
-                            "[websocket]\ncertificate = \"files\"\naddress = \"0.0.0.0:8443\"\npath = \"/p\"\ncert = \"/c\"\nkey = \"/k\"\n"
+  auto c = parse_config(base +
+                            "mtu = 1400\ndns = [\"9.9.9.9\"]\nstreams = false\nblocked_ports = "
+                            "[26]\nonly_allowed_ports = true\nallowed_ports = [\"22\", \"5228-5230\"]\n" +
+                            "[websocket]\ncertificate = \"files\"\naddress = \"0.0.0.0:8443\"\npath = \"/p\"\ncert = "
+                            "\"/c\"\nkey = \"/k\"\n"
                             "congestion = \"system\"\n[quic]\nlisten = \"0.0.0.0:443\"\n"
                             "public_port = 8443\n" +
                             reality_on + "listen = \"0.0.0.0:9443\"\nshaping = \"off\"\n[routing]\nmode = \"full\"\n",
@@ -197,6 +188,10 @@ TEST(ServerConfig, ValuesReachTheServerSettings) {
   EXPECT_FALSE(c->reality_shaping);
   EXPECT_FALSE(c->listed());
   EXPECT_EQ(s.tun_name, "roommated0");
+
+  c = parse_config(base + "blocked_ports = []\n" + ws_on, "s");
+  ASSERT_TRUE(c) << c.error().text();
+  EXPECT_TRUE(c->server.ports.blocked.empty());
 }
 
 TEST(ServerConfig, UnknownSettingsAreListed) {
@@ -227,36 +222,12 @@ TEST(ServerConfig, KeyTableIsComplete) {
   }
 }
 
-TEST(ServerConfig, ConfigSetChecksBeforeWriting) {
-  const auto dir = std::filesystem::temp_directory_path() / ("roommate-config-" + std::to_string(::getpid()));
-  std::filesystem::create_directories(dir);
-  const auto file = dir / "server.toml";
-  ASSERT_TRUE(roommate::app::write_file_like(file, base + "# keep me\n" + ws_on, 0600));
-  auto run = [&](std::vector<std::string> args) {
-    std::vector<char*> argv;
-    for (auto& a : args) {
-      argv.push_back(a.data());
-    }
-    return config_command(file, static_cast<int>(argv.size()), argv.data());
-  };
-  EXPECT_EQ(run({"set", "tunnel.mtu", "1400"}), 0);
-  EXPECT_EQ(run({"set", "tunnel.mtu", "100"}), 2);
-  EXPECT_EQ(run({"set", "tunnel.mtu", "abc"}), 1);
-  EXPECT_EQ(run({"set", "tunnel.nope", "1"}), 1);
-  EXPECT_EQ(run({"set", "tunnel.dns", "1.1.1.1, 9.9.9.9"}), 0);
-  EXPECT_EQ(run({"unset", "tunnel.pool"}), 2);
-  const auto text = roommate::app::read_file(file).value_or("");
-  EXPECT_NE(text.find("mtu = 1400"), std::string::npos);
-  EXPECT_NE(text.find("dns = [\"1.1.1.1\", \"9.9.9.9\"]"), std::string::npos);
-  EXPECT_NE(text.find("# keep me"), std::string::npos);
-  EXPECT_NE(text.find("pool = "), std::string::npos);
-  std::filesystem::remove_all(dir);
-}
-
 TEST(ServerConfig, ClientConfigFollowsTheChosenWay) {
-  auto c = parse_config("[tunnel]\npool = \"10.66.0.0/24\"\n[websocket]\ncertificate = \"files\"\naddress = \"0.0.0.0:8443\"\ncert = \"c\"\n"
-                        "key = \"k\"\ndomain = \"vpn.test\"\npath = \"/p\"\n",
-                        "s");
+  auto c = parse_config(
+      "[tunnel]\npool = \"10.66.0.0/24\"\n[websocket]\ncertificate = \"files\"\naddress = \"0.0.0.0:8443\"\ncert = "
+      "\"c\"\n"
+      "key = \"k\"\ndomain = \"vpn.test\"\npath = \"/p\"\n",
+      "s");
   ASSERT_TRUE(c) << c.error().text();
   const auto u = make_user("alice");
   auto ws = client_config(*c, u, "");
@@ -305,8 +276,9 @@ TEST(ServerConfig, ACustomCertificateNeedsNoDomainAndItsFingerprintGoesIntoLinks
   EXPECT_EQ(again->websocket_pin, c->websocket_pin);
 
   // Behind a web server QUIC takes the website's certificate, and there is an error while there is none.
-  auto front = parse_config("[tunnel]\npool = \"10.66.0.0/24\"\n[server]\ncertificate = \"" + own.string() +
-                                "\"\n" + ws_on + "domain = \"vpn.test\"\n[quic]\nlisten = \"0.0.0.0:443\"\n", "s");
+  auto front = parse_config("[tunnel]\npool = \"10.66.0.0/24\"\n[server]\ncertificate = \"" + own.string() + "\"\n" +
+                                ws_on + "domain = \"vpn.test\"\n[quic]\nlisten = \"0.0.0.0:443\"\n",
+                            "s");
   ASSERT_TRUE(front) << front.error().text();
   EXPECT_TRUE(uses_website_certificate(*front));
   EXPECT_TRUE(prepare_certificates(*front));
@@ -346,8 +318,9 @@ TEST(ServerConfig, ACustomCertificateNeedsNoDomainAndItsFingerprintGoesIntoLinks
 }
 
 TEST(ServerConfig, OfferedWaysAreTheOnesThatAreOn) {
-  const std::string ws = "[tunnel]\npool = \"10.66.0.0/24\"\n[websocket]\nlisten = \"127.0.0.1:8080\"\n"
-                         "domain = \"vpn.test\"\npath = \"/p\"\n";
+  const std::string ws =
+      "[tunnel]\npool = \"10.66.0.0/24\"\n[websocket]\nlisten = \"127.0.0.1:8080\"\n"
+      "domain = \"vpn.test\"\npath = \"/p\"\n";
   auto c = parse_config(ws, "s");
   ASSERT_TRUE(c) << c.error().text();
   auto w = offered_ways(*c);
@@ -381,9 +354,10 @@ TEST(ServerConfig, OfferedWaysAreTheOnesThatAreOn) {
 }
 
 TEST(Catalog, LoadsServicesAndRejectsMistakes) {
-  auto c = parse_catalog("version = \"1\"\n[[service]]\nid = \"v\"\ndomains = [\"Video.Example\"]\nasn = [64500]\n"
-                         "ranges_url = \"https://v.example/r\"\nprefixes = [\"203.0.113.0/24\"]\ndefault = false\n",
-                         "c");
+  auto c = parse_catalog(
+      "version = \"1\"\n[[service]]\nid = \"v\"\ndomains = [\"Video.Example\"]\nasn = [64500]\n"
+      "ranges_url = \"https://v.example/r\"\nprefixes = [\"203.0.113.0/24\"]\ndefault = false\n",
+      "c");
   ASSERT_TRUE(c) << c.error().text();
   ASSERT_EQ(c->services.size(), 1u);
   const auto& s = c->services[0];

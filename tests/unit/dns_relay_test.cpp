@@ -28,15 +28,17 @@ struct Fixture {
   std::vector<std::vector<std::uint8_t>> tun;
   std::vector<std::vector<std::uint8_t>> tunnel;
   bool up = true;
-  DnsRelay relay{*loop, DnsRelay::Hooks{nullptr, [this] { return up; },
-                                        [this](std::span<const std::uint8_t> p) {
-                                          tunnel.emplace_back(p.begin(), p.end());
-                                          return true;
-                                        },
-                                        [this](std::span<const std::uint8_t> p) { tun.emplace_back(p.begin(), p.end()); }}};
+  DnsRelay relay{*loop,
+                 DnsRelay::Hooks{nullptr, [this] { return up; },
+                                 [this](std::span<const std::uint8_t> p) {
+                                   tunnel.emplace_back(p.begin(), p.end());
+                                   return true;
+                                 },
+                                 [this](std::span<const std::uint8_t> p) { tun.emplace_back(p.begin(), p.end()); }}};
 
   std::vector<std::uint8_t> query(const std::string& name, Ipv4 to = server_dns, std::uint16_t port = 53) {
-    return packet::build_udp_v4(me, 5353, to, port, dns::build_query(7, dns::Question{name, dns::type_a, dns::class_in}));
+    return packet::build_udp_v4(me, 5353, to, port,
+                                dns::build_query(7, dns::Question{name, dns::type_a, dns::class_in}));
   }
 };
 

@@ -4,13 +4,14 @@
 
 #include "core/base/errc.hpp"
 #include "server/settings.hpp"
-#include "server/shard.hpp"
 
 namespace roommate::server {
 
+class ServerCore;
+
 class RealityFront {
 public:
-  RealityFront(Shard& shard, RealitySettings settings);
+  RealityFront(ServerCore& server, RealitySettings settings);
   ~RealityFront();
   core::Status listen();
   void close();

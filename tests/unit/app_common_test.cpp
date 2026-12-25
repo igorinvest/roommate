@@ -19,7 +19,7 @@ fs::path temp_dir() {
 }
 
 mode_t mode_of(const fs::path& p) {
-  struct stat st {};
+  struct stat st{};
   ::stat(p.c_str(), &st);
   return st.st_mode & 07777;
 }

@@ -190,13 +190,13 @@ start_stack() {
     bbr+lowat) ns "$NS_S" sysctl -qw net.ipv4.tcp_congestion_control=bbr net.ipv4.tcp_notsent_lowat=131072 ;;
   esac
   [[ ${FRONT_NGINX:-1} -eq 1 && ${DIRECT_TLS:-0} -ne 1 ]] && start_nginx
-  start_bg http-dns "$NS_N" python3 "$HERE/helpers.py" dns $RESOLVER_IP ${DNS_ANSWERS:-site.test=$INTERNET_IP}
-  start_bg udp-echo "$NS_N" python3 "$HERE/helpers.py" udp-echo $INTERNET_IP 7
-  start_bg upload-sink "$NS_N" python3 "$HERE/helpers.py" upload-sink $INTERNET_IP 9000 "$STATE_DIR/upload.sha"
+  start_bg http-dns "$NS_N" "$NET_HELPER" dns $RESOLVER_IP ${DNS_ANSWERS:-site.test=$INTERNET_IP}
+  start_bg udp-echo "$NS_N" "$NET_HELPER" udp-echo $INTERNET_IP 7
+  start_bg upload-sink "$NS_N" "$NET_HELPER" upload-sink $INTERNET_IP 9000 "$STATE_DIR/upload.sha"
   start_bg roommated "$NS_S" "$ROOMMATED" -c "$STATE_DIR/roommated.toml"
   ns "$NS_S" sh "$HERE/../../packaging/lib/net-setup" roommated0 10.66.0.0/24
   # Something on the server host that clients must not reach.
-  start_bg host-service "$NS_S" python3 -m http.server 2222 --bind 0.0.0.0 --directory "$STATE_DIR"
+  start_bg host-service "$NS_S" "$NET_HELPER" http-files 0.0.0.0 2222 "$STATE_DIR"
   if [[ ${DIRECT_TLS:-0} -eq 1 ]]; then
     wait_for 50 listening "$NS_S" t 443
   elif [[ ${FRONT_UNIX:-0} -eq 1 ]]; then
@@ -255,14 +255,38 @@ parallel_gets() {
   for i in "${pids[@]}"; do wait "$i" || rc=1; done
   return $rc
 }
+# An app may use a port again at once. nc waits for the server to close first, so ours is the side that remembers
+# the connection.
+same_port_again() {
+  local i got
+  for i in 1 2 3; do
+    got=$(ns "$NS_C" bash -c "printf 'GET /1k.bin HTTP/1.0\r\nHost: probe\r\n\r\n' | timeout 5 nc -p 20000 $INTERNET_IP 80 | wc -c")
+    echo "bytes=$got"
+    [[ $got -gt 1024 ]] || return 1
+  done
+}
+# 150 downloads that their apps stopped reading (paused videos) must not hold up anything else.
+paused_downloads_leave_room() {
+  local rc=0 holder
+  rm -f "$STATE_DIR/hold.out"
+  ns "$NS_C" "$NET_HELPER" hold $INTERNET_IP 80 /32m.bin 150 60 >"$STATE_DIR/hold.out" 2>&1 &
+  holder=$!
+  wait_for 50 grep -q holding "$STATE_DIR/hold.out" || rc=1
+  sleep 3
+  fetch_and_hash "$NS_C" http://$INTERNET_IP 8m.bin || rc=1
+  ns "$NS_C" ping -c3 -i0.2 -W2 $INTERNET_IP || rc=1
+  kill $(ip netns pids "$NS_C" | xargs -r ps -o pid=,args= -p | awk '/net_helper hold/ {print $1}') || rc=1
+  wait $holder 2>/dev/null
+  return $rc
+}
 # A refused CONNECT reaches the app as a RST to its SYN: connect() fails at once instead of hanging.
 refused_fast() {
   local start rc=0
   start=$(date +%s%N)
-  ns "$NS_C" timeout 8 python3 -c "import socket,sys; s=socket.socket(); s.settimeout(6); s.connect(('$1', $2))" 2>"$STATE_DIR/refused.err" || rc=$?
+  ns "$NS_C" timeout 8 "$NET_HELPER" connect "$1" "$2" >"$STATE_DIR/refused.out" 2>&1 || rc=$?
   local ms=$((($(date +%s%N) - start) / 1000000))
-  echo "rc=$rc ms=$ms $(tail -1 "$STATE_DIR/refused.err")"
-  [[ $rc -ne 0 && $ms -lt 3000 ]] && grep -q ConnectionRefused "$STATE_DIR/refused.err"
+  echo "rc=$rc ms=$ms $(tail -1 "$STATE_DIR/refused.out")"
+  [[ $rc -ne 0 && $ms -lt 3000 ]] && grep -qx refused "$STATE_DIR/refused.out"
 }
 
 # Download speed (bytes/s) of 32m.bin under 25 ms each way and 2 % loss on the client's link; saved
@@ -279,14 +303,14 @@ load_under_loss() {
   ns "$NS_I" tc qdisc add dev c0 root netem delay 25ms loss 2%
   sleep 11
   if [[ $kind == h3 ]]; then
-    ns "$NS_C" python3 "$HERE/helpers.py" h3-get $INTERNET_IP 8443 /1m.bin 60 >/dev/null 2>&1 || true
+    ns "$NS_C" "$NET_HELPER" h3-get $INTERNET_IP 8443 /1m.bin 60 >/dev/null 2>&1 || true
   else
     ns "$NS_C" curl -s -o /dev/null --max-time 60 http://$INTERNET_IP/1m.bin || true
   fi
   ns "$NS_C" ping -n -i 0.2 -w 300 $INTERNET_IP >"$STATE_DIR/$name.ping" 2>&1 &
   local pinger=$!
   if [[ $kind == h3 ]]; then
-    out=$(ns "$NS_C" python3 "$HERE/helpers.py" h3-get $INTERNET_IP 8443 /32m.bin 240 2>&1) || rc=$?
+    out=$(ns "$NS_C" "$NET_HELPER" h3-get $INTERNET_IP 8443 /32m.bin 240 2>&1) || rc=$?
     echo "$out"
     want=$(grep " 32m.bin\$" "$STATE_DIR/www/SHA256SUMS" | cut -d' ' -f1)
     got=$(grep -oE 'sha256=[0-9a-f]+' <<<"$out" | cut -d= -f2)

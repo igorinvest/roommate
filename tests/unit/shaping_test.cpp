@@ -10,7 +10,8 @@ using namespace roommate::core;
 
 namespace {
 
-packet::Meta tcp(std::uint16_t src, std::uint16_t dst, std::size_t payload, bool hello = false, std::uint8_t flags = 0x18) {
+packet::Meta tcp(std::uint16_t src, std::uint16_t dst, std::size_t payload, bool hello = false,
+                 std::uint8_t flags = 0x18) {
   packet::Meta m;
   m.version = 4;
   m.protocol = packet::proto_tcp;

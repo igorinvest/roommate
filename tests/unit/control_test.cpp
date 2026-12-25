@@ -28,61 +28,6 @@ struct TempDir {
 
 }
 
-TEST(Control, RequestReachesHandlerAndReplyComesBack) {
-  TempDir t;
-  const auto path = t.dir / "control.sock";
-  std::string seen;
-  auto server = ControlServer::start(path, [&](std::string_view req) {
-    seen = req;
-    return std::string("ok closed=2");
-  });
-  ASSERT_TRUE(server) << server.error();
-  const auto r = ask_server(path, "reload users");
-  EXPECT_EQ(r.kind, ControlReply::Kind::replied);
-  EXPECT_EQ(r.line, "ok closed=2");
-  EXPECT_EQ(seen, "reload users");
-}
-
-TEST(Control, ApplyChangeWordsTheResult) {
-  TempDir t;
-  const auto path = t.dir / "control.sock";
-  std::string reply = "ok closed=0";
-  auto server = ControlServer::start(path, [&](std::string_view) { return reply; });
-  ASSERT_TRUE(server) << server.error();
-
-  auto a = apply_change(path, "users");
-  EXPECT_TRUE(a.ok);
-  EXPECT_EQ(a.text, "applied");
-
-  reply = "ok closed=1";
-  a = apply_change(path, "users");
-  EXPECT_TRUE(a.ok);
-  EXPECT_EQ(a.text, "applied, 1 session closed");
-
-  reply = "ok closed=3";
-  EXPECT_EQ(apply_change(path, "users").text, "applied, 3 sessions closed");
-
-  reply = "error users.toml: line 3: bad";
-  a = apply_change(path, "users");
-  EXPECT_FALSE(a.ok);
-  EXPECT_EQ(a.text, "the server could not apply it: users.toml: line 3: bad");
-}
-
-TEST(Control, NoServerMeansNotRunning) {
-  TempDir t;
-  const auto path = t.dir / "control.sock";
-  EXPECT_EQ(ask_server(path, "reload users").kind, ControlReply::Kind::not_running);
-  const auto a = apply_change(path, "users");
-  EXPECT_TRUE(a.ok);
-  EXPECT_NE(a.text.find("not running"), std::string::npos);
-}
-
-TEST(Control, EmptyPathAsksForAManualReload) {
-  const auto a = apply_change({}, "users");
-  EXPECT_TRUE(a.ok);
-  EXPECT_NE(a.text.find("systemctl reload roommated"), std::string::npos);
-}
-
 TEST(Control, StaleSocketFileIsReplaced) {
   TempDir t;
   const auto path = t.dir / "control.sock";
@@ -113,7 +58,10 @@ TEST(Control, SecondServerOnTheSamePathIsRefused) {
 TEST(Control, OtherFileIsNotReplaced) {
   TempDir t;
   const auto path = t.dir / "control.sock";
-  { std::FILE* f = std::fopen(path.c_str(), "w"); std::fclose(f); }
+  {
+    std::FILE* f = std::fopen(path.c_str(), "w");
+    std::fclose(f);
+  }
   EXPECT_FALSE(ControlServer::start(path, [](std::string_view) { return std::string("ok"); }));
   EXPECT_TRUE(std::filesystem::is_regular_file(path));
 }

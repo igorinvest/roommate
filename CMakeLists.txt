@@ -64,6 +64,10 @@ if(ROOMMATE_LINUX AND (ROOMMATE_BUILD_SERVER OR ROOMMATE_BUILD_CLIENT))
   roommate_add(src/platform/linux)
 endif()
 
+if(ROOMMATE_BUILD_CLIENT)
+  roommate_add(src/platform/common)
+endif()
+
 # The utun client is macOS only; iOS has only the Network Extension (src/platform/apple).
 if(ROOMMATE_APPLE AND ROOMMATE_BUILD_CLIENT AND CMAKE_SYSTEM_NAME STREQUAL "Darwin")
   roommate_add(src/platform/macos)

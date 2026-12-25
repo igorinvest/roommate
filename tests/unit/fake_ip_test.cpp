@@ -27,7 +27,8 @@ TEST(FakePool, MapsBothWaysAndReuses) {
   EXPECT_EQ(hit->real, A("203.0.113.10"));
   EXPECT_EQ(*hit->service, "svc-c");
   EXPECT_EQ(pool.fake_for(A("203.0.113.11"), milliseconds(5)), f2);
-  EXPECT_FALSE(pool.real_for(A("198.18.9.9"), milliseconds(6)));
+  const Ipv4 unused{f2->value ^ 0x100};
+  EXPECT_FALSE(pool.real_for(unused, milliseconds(6)));
   EXPECT_FALSE(pool.fake_for(A("1.1.1.1"), milliseconds(6)));
 }
 
@@ -44,6 +45,17 @@ TEST(FakePool, EvictsLeastRecentlyUsedWhenFull) {
   EXPECT_FALSE(pool.fake_for(A("1.0.0.2"), milliseconds(5)));
   EXPECT_EQ(pool.fake_for(A("1.0.0.1"), milliseconds(5)), f1);
   EXPECT_EQ(pool.size(), 2u);
+}
+
+// Two servers one after the other: what an app remembers from the first must not be another site now.
+TEST(FakePool, ANewPoolDoesNotStartWithTheSameAddresses) {
+  const auto range = *Ipv4Prefix::parse("198.18.0.0/15");
+  int same = 0;
+  for (int i = 0; i < 8; ++i) {
+    FakePool before(range), after(range);
+    same += before.map(A("1.0.0.1"), "s", milliseconds(1)) == after.map(A("1.0.0.2"), "s", milliseconds(1)) ? 1 : 0;
+  }
+  EXPECT_LT(same, 8);
 }
 
 TEST(FakePool, ExpiresIdle) {

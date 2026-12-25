@@ -13,6 +13,7 @@ endif()
 if(TARGET roommate::client)
   add_library(roommate_platform_linux_client client_net.cpp)
   add_library(roommate::platform_linux_client ALIAS roommate_platform_linux_client)
-  target_link_libraries(roommate_platform_linux_client PUBLIC roommate::platform_linux_tun roommate::client
-                        PRIVATE roommate::options)
+  target_link_libraries(roommate_platform_linux_client
+    PUBLIC roommate::platform_common roommate::platform_linux_tun roommate::client
+    PRIVATE roommate::options)
 endif()

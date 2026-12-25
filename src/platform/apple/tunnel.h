@@ -4,8 +4,8 @@
 // Swift calls it directly; nothing here is a stable public API.
 //
 // Threads: rm_tunnel_run blocks the calling thread until the tunnel ends, and every callback runs
-// on that thread. rm_tunnel_inbound, rm_tunnel_select, rm_tunnel_network_changed and
-// rm_tunnel_stop may be called from any thread while rm_tunnel_run is running, and also before it
+// on that thread. rm_tunnel_inbound, rm_tunnel_select, rm_tunnel_network_changed,
+// rm_tunnel_woke and rm_tunnel_stop may be called from any thread while rm_tunnel_run is running, and also before it
 // starts or after it returns (they are then ignored).
 //
 // Strings passed in are UTF-8 and copied. Strings returned with ownership are freed with
@@ -76,9 +76,10 @@ typedef struct {
 } rm_options;
 
 // Checks a profile (the client.toml text). Returns NULL when it is valid and sets *summary_json
-// (if not NULL; `ways` as in rm_options) to {"server":"...","port":443,"way":"reality|websocket","ways":["reality","websocket"],
-// "routing":"listed|full","path":"streams|tunnel","quic":true,"services":["..."]}, where server and port are those of the chosen way
-// and quic says whether the server offers QUIC. With `ways` from the server there is also
+// (if not NULL; `ways` as in rm_options) to
+// {"server":"...","port":443,"way":"reality|websocket","ways":["reality","websocket"],
+// "routing":"listed|full","path":"streams|tunnel","quic":true,"services":["..."]}, where server and port are those of
+// the chosen way and quic says whether the server offers QUIC. With `ways` from the server there is also
 // "offers":{"streams":true,"everything":false}: whether it takes streams, and whether it carries all
 // traffic or only the services in its catalog.
 // Otherwise returns an error message.
@@ -89,8 +90,7 @@ char* rm_profile_check(const char* profile_text, const char* ways, char** summar
 char* rm_import_link_parse(const char* link, char** error);
 
 // Creates a tunnel. Returns NULL and sets *error when the profile is not valid.
-rm_tunnel* rm_tunnel_create(const char* profile_text, const rm_options* options, rm_callbacks callbacks,
-                            char** error);
+rm_tunnel* rm_tunnel_create(const char* profile_text, const rm_options* options, rm_callbacks callbacks, char** error);
 // Runs until rm_tunnel_stop, a fatal error, or the server gives up. Returns 0 or an error code.
 int rm_tunnel_run(rm_tunnel* tunnel);
 void rm_tunnel_stop(rm_tunnel* tunnel);
@@ -100,6 +100,8 @@ void rm_tunnel_inbound(rm_tunnel* tunnel, const rm_packet* packets, size_t count
 void rm_tunnel_select(rm_tunnel* tunnel, const char* const* services, size_t count);
 // The system's network changed (NWPathMonitor, or the provider's defaultPath observer).
 void rm_tunnel_network_changed(rm_tunnel* tunnel);
+// The device woke up (the provider's wake()): the connection may have died meanwhile.
+void rm_tunnel_woke(rm_tunnel* tunnel);
 // Frees the tunnel. Call after rm_tunnel_run has returned, or instead of it.
 void rm_tunnel_free(rm_tunnel* tunnel);
 

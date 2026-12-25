@@ -11,11 +11,11 @@
 #include <vector>
 
 #include "client/dns/dns_intercept.hpp"
+#include "core/base/net.hpp"
 #include "core/io/address.hpp"
 #include "core/io/loop.hpp"
-#include "core/base/net.hpp"
-#include "core/wire/proto.hpp"
 #include "core/io/udp.hpp"
+#include "core/wire/proto.hpp"
 
 namespace roommate::client {
 

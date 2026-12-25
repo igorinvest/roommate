@@ -8,11 +8,11 @@
 
 #include "config.hpp"
 #include "control.hpp"
+#include "core/base/text.hpp"
 #include "exit_codes.hpp"
 #include "json_out.hpp"
 #include "proc.hpp"
 #include "procnet.hpp"
-#include "core/base/text.hpp"
 
 namespace roommated {
 
@@ -147,8 +147,8 @@ std::vector<std::string> taken_ports(const DaemonConfig& cfg) {
       return;
     }
     out.push_back(std::string(udp ? "UDP" : "TCP") + " port " + std::to_string(port) + " is used by " +
-                  (owner.empty() ? "another program" : owner) + ", and " + way + " needs it: stop that program, or change " +
-                  key);
+                  (owner.empty() ? "another program" : owner) + ", and " + way +
+                  " needs it: stop that program, or change " + key);
   };
   if (set.reality) {
     check(set.reality->listen, false, "REALITY", "reality.listen");
@@ -197,9 +197,9 @@ int status_command(const std::filesystem::path& config_path, int argc, char** ar
   d.configured = true;
   const auto& set = cfg.server;
   if (set.reality) {
-    d.reality = RealityDoc{set.reality->listen.port,
-                           set.reality->target_host + ":" + std::to_string(set.reality->target_port),
-                           set.reality->server_names.empty() ? std::string() : set.reality->server_names.front()};
+    d.reality =
+        RealityDoc{set.reality->listen.port, set.reality->target_host + ":" + std::to_string(set.reality->target_port),
+                   set.reality->server_names.empty() ? std::string() : set.reality->server_names.front()};
   }
   if (set.websocket) {
     const auto& ws = *set.websocket;

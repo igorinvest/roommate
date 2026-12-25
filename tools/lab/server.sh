@@ -6,6 +6,7 @@ LAB=$SRC/build/lab
 USER_HOME=$(eval echo "~${SUDO_USER:-$USER}")
 BUILD=${ROOMMATE_BUILD_DIR:-$USER_HOME/b/debug}
 ROOMMATED=$BUILD/apps/roommated/roommated
+NET_HELPER=$BUILD/tests/e2e/net_helper
 PORT=${LAB_PORT:-9443}
 POOL=10.67.0.0/24
 TUN=vpnlab0
@@ -89,9 +90,9 @@ up() {
   [[ -s $LAB/www/1m.bin ]] || head -c $((1024 * 1024)) /dev/urandom >"$LAB/www/1m.bin"
   echo ok >"$LAB/www/index.html"
   (cd "$LAB/www" && sha256sum 1m.bin >SHA256SUMS)
-  ip netns exec "$SITES_NS" python3 -m http.server --bind 0.0.0.0 --directory "$LAB/www" 80 >"$LAB/web.log" 2>&1 &
+  ip netns exec "$SITES_NS" "$NET_HELPER" http-files 0.0.0.0 80 "$LAB/www" >"$LAB/web.log" 2>&1 &
   echo $! >"$LAB/web.pid"
-  ip netns exec "$SITES_NS" python3 "$SRC/tests/e2e/helpers.py" dns $LAB_DNS name.lab.test=$SITE_NAME other.lab.test=$SITE_NAME \
+  ip netns exec "$SITES_NS" "$NET_HELPER" dns $LAB_DNS name.lab.test=$SITE_NAME other.lab.test=$SITE_NAME \
     >"$LAB/dns.log" 2>&1 &
   echo $! >"$LAB/dns.pid"
 

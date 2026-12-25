@@ -74,8 +74,9 @@ TEST(Profile, BothWaysInAndTheChoice) {
 TEST(Profile, WaysTheServerToldReplaceTheProfilesOwn) {
   namespace proto = roommate::core::proto;
   // A link that starts with WebSocket, on an address of its own and with a CA of this device.
-  auto p = parse_profile(common() + "\n[websocket]\nserver = \"203.0.113.5\"\nsni = \"vpn.test\"\npath = \"/old\"\n"
-                                    "ca_file = \"/ca\"\n");
+  auto p = parse_profile(common() +
+                         "\n[websocket]\nserver = \"203.0.113.5\"\nsni = \"vpn.test\"\npath = \"/old\"\n"
+                         "ca_file = \"/ca\"\n");
   ASSERT_TRUE(p);
   proto::Ways told;
   told.reality = proto::RealityOffer{"", 8443, "site.test", key, "a1b2", false};

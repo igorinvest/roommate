@@ -33,8 +33,7 @@ std::filesystem::path lock_path(const std::filesystem::path& file) {
   return p;
 }
 
-std::expected<EditLock, std::string> lock_edits(const std::filesystem::path& file,
-                                                std::chrono::milliseconds wait) {
+std::expected<EditLock, std::string> lock_edits(const std::filesystem::path& file, std::chrono::milliseconds wait) {
   const auto path = lock_path(file);
   const int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
   if (fd < 0) {
@@ -52,8 +51,7 @@ std::expected<EditLock, std::string> lock_edits(const std::filesystem::path& fil
     }
     if (std::chrono::steady_clock::now() >= deadline) {
       ::close(fd);
-      return std::unexpected("busy: another command is changing this server (" + path.string() +
-                             "); try again");
+      return std::unexpected("busy: another command is changing this server (" + path.string() + "); try again");
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
   }

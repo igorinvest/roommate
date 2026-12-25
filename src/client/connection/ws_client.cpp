@@ -17,11 +17,11 @@
 #include <openssl/x509.h>
 
 #include "core/base/base64.hpp"
+#include "core/base/crypto.hpp"
 #include "core/base/pin.hpp"
 #include "core/base/text.hpp"
-#include "core/base/crypto.hpp"
-#include "core/reality/fingerprint.hpp"
 #include "core/h2/h2.hpp"
+#include "core/reality/fingerprint.hpp"
 #include "core/reality/reality.hpp"
 
 namespace roommate::client {
@@ -33,15 +33,14 @@ constexpr std::string_view ws_guid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 }
 
 WsClient::WsClient(core::Loop& loop, WsTarget target, Callbacks cb, std::function<void(int)> protect)
-    : loop_(loop), target_(std::move(target)), cb_(std::move(cb)), protect_(std::move(protect)),
-      alive_(std::make_shared<bool>(true)) {
+    : loop_(loop), target_(std::move(target)), cb_(std::move(cb)), protect_(std::move(protect)) {
   if (target_.sni.empty()) {
     target_.sni = target_.host;
   }
 }
 
 WsClient::~WsClient() {
-  *alive_ = false;
+  lifetime_.end();
   cb_ = {};
   teardown();
 }
@@ -50,12 +49,9 @@ core::Status WsClient::connect(core::Ipv4 addr) {
   if (state_ != State::idle) {
     return core::fail(core::Errc::invalid_argument);
   }
-  sockaddr_in sa{};
-  sa.sin_family = AF_INET;
-  sa.sin_port = htons(target_.port);
-  sa.sin_addr.s_addr = htonl(addr.value);
-  auto sock = core::TcpStream::connect(loop_, core::Address::from(reinterpret_cast<const sockaddr*>(&sa), sizeof(sa)),
-                                       [this](int status) { on_connected(status); }, protect_);
+  auto sock = core::TcpStream::connect(
+      loop_, core::Address::from(core::Endpoint{addr, target_.port}), [this](int status) { on_connected(status); },
+      protect_);
   if (!sock) {
     teardown();
     return core::fail(core::Errc::socket);
@@ -148,9 +144,9 @@ void WsClient::handle_bytes(std::span<const std::uint8_t> in) {
     }
   }
   std::array<std::uint8_t, 16384> plain{};
-  auto alive = alive_;
+  const auto alive = lifetime_.watch();
   for (;;) {
-    if (!*alive || ssl_ == nullptr) {
+    if (!alive || ssl_ == nullptr) {
       return;
     }
     int r = SSL_read(ssl_, plain.data(), static_cast<int>(plain.size()));
@@ -307,15 +303,15 @@ bool WsClient::parse_upgrade() {
     return false;
   }
   in_.erase(in_.begin(), in_.begin() + static_cast<std::ptrdiff_t>(end + 4));
-  auto alive = alive_;
+  const auto alive = lifetime_.watch();
   start_h2();
-  return *alive && state_ == State::open;
+  return alive && state_ == State::open;
 }
 
 void WsClient::parse_frames() {
-  auto alive = alive_;
+  const auto alive = lifetime_.watch();
   std::size_t off = 0;
-  while (*alive && (state_ == State::open || state_ == State::closing)) {
+  while (alive && (state_ == State::open || state_ == State::closing)) {
     const std::size_t avail = in_.size() - off;
     if (avail < 2) {
       break;
@@ -407,7 +403,7 @@ void WsClient::parse_frames() {
       ws_message(op, m);
     }
   }
-  if (*alive && off > 0) {
+  if (alive && off > 0) {
     in_.erase(in_.begin(), in_.begin() + static_cast<std::ptrdiff_t>(off));
   }
 }
@@ -547,8 +543,8 @@ int client_index() {
 
 }
 
-int WsClient::on_session_id(SSL*, const std::uint8_t* priv, const std::uint8_t* pub, std::uint8_t* sid,
-                            std::size_t len, void* arg) {
+int WsClient::on_session_id(SSL*, const std::uint8_t* priv, const std::uint8_t* pub, std::uint8_t* sid, std::size_t len,
+                            void* arg) {
   auto* self = static_cast<WsClient*>(arg);
   if (len != 32 || !self->target_.reality) {
     return 0;
@@ -563,8 +559,7 @@ int WsClient::on_session_id(SSL*, const std::uint8_t* priv, const std::uint8_t* 
   }
   const auto now = static_cast<std::uint32_t>(std::time(nullptr));
   const auto sealed = core::reality::seal(
-      *self->secrets_, share,
-      core::reality::Stamp{core::reality::stamp_version, now, self->target_.reality->short_id});
+      *self->secrets_, share, core::reality::Stamp{core::reality::stamp_version, now, self->target_.reality->short_id});
   std::memcpy(sid, sealed.data(), sealed.size());
   return 1;
 }
@@ -619,41 +614,12 @@ void WsClient::start_h2() {
   };
   cb.on_body = [this](std::span<const std::uint8_t> body) { on_body(body); };
   cb.on_end = [this] { fail(WsClose::remote, 0); };
-  cb.on_connect_response = [this](std::int32_t id, int status) {
-    if (scb_.on_response) {
-      scb_.on_response(id, status);
-    }
-  };
-  cb.on_stream_data = [this](std::int32_t id, std::span<const std::uint8_t> d) {
-    if (scb_.on_data) {
-      scb_.on_data(id, d);
-    }
-  };
-  cb.on_stream_fin = [this](std::int32_t id) {
-    if (scb_.on_fin) {
-      scb_.on_fin(id);
-    }
-  };
-  cb.on_stream_closed = [this](std::int32_t id) {
-    if (scb_.on_closed) {
-      scb_.on_closed(id);
-    }
-  };
-  cb.on_stream_writable = [this](std::int32_t id) {
-    if (scb_.on_writable) {
-      scb_.on_writable(id);
-    }
-  };
   core::h2::Http2Request req{"CONNECT", std::string(core::h2::connect_ip_protocol), "https", target_.sni,
-                        std::string(core::h2::connect_ip_path)};
+                             std::string(core::h2::connect_ip_path)};
   // The request goes out with the connection preface; the login rides in its body right away, without
   // waiting for the server's SETTINGS or response (both ends are ours).
   state_ = State::open;
-  // Downloads are the bulk: large receive windows keep a lossy long path full. Bytes are taken
-  // (consumed) as soon as lwIP accepts them, so the windows rarely fill in practice.
   core::h2::Http2Settings hs;
-  hs.window = 32u << 20;
-  hs.stream_window = 8u << 20;
   hs.stream_padding = stream_padding_;
   hs.padding_type = padding_type_;
   auto s = core::h2::Http2Session::client(std::move(cb), std::move(req), hs);
@@ -670,41 +636,14 @@ void WsClient::start_h2() {
   }
 }
 
-core::Result<std::int32_t> WsClient::open_stream(std::string_view authority) {
-  if (state_ != State::open || !h2_) {
-    return core::fail(core::Errc::closed);
-  }
-  return h2_->open(authority);
-}
-
-bool WsClient::stream_write(std::int32_t id, std::span<const std::uint8_t> data) {
-  return state_ == State::open && h2_ && h2_->write(id, data);
-}
-
-void WsClient::stream_finish(std::int32_t id) {
-  if (state_ == State::open && h2_) {
-    h2_->finish(id);
-  }
-}
-
-void WsClient::stream_reset(std::int32_t id) {
-  if (state_ == State::open && h2_) {
-    h2_->reset(id);
-  }
-}
-
-void WsClient::stream_consumed(std::int32_t id, std::size_t n) {
-  if (state_ == State::open && h2_) {
-    h2_->consumed(id, n);
-  }
-}
+core::StreamCarrier* WsClient::streams() const noexcept { return state_ == State::open ? h2_.get() : nullptr; }
 
 void WsClient::h2_input(std::span<const std::uint8_t> in) {
   if (state_ != State::open || !h2_) {
     return;
   }
-  auto alive = alive_;
-  if (!h2_->feed(in) && *alive && state_ == State::open) {
+  const auto alive = lifetime_.watch();
+  if (!h2_->feed(in) && alive && state_ == State::open) {
     fail(WsClose::protocol, 9);
   }
 }
@@ -713,7 +652,7 @@ void WsClient::on_body(std::span<const std::uint8_t> in) {
   if (state_ != State::open || !reader_) {
     return;
   }
-  auto alive = alive_;
+  const auto alive = lifetime_.watch();
   auto reader = reader_;
   const auto control = control_type();
   auto st = reader->feed(in, [&](core::capsule::View v, std::span<const std::uint8_t> raw) -> core::Status {
@@ -724,12 +663,12 @@ void WsClient::on_body(std::span<const std::uint8_t> in) {
     } else if (cb_.on_binary) {
       cb_.on_binary(raw);
     }
-    if (!*alive || state_ != State::open) {
+    if (!alive || state_ != State::open) {
       return core::fail(core::Errc::closed);
     }
     return {};
   });
-  if (!st && *alive && state_ == State::open) {
+  if (!st && alive && state_ == State::open) {
     fail(WsClose::protocol, 8);
   }
 }

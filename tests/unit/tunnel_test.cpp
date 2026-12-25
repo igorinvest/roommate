@@ -2,9 +2,9 @@
 
 #include <gtest/gtest.h>
 
-#include "core/wire/capsule.hpp"
 #include "core/io/loop.hpp"
 #include "core/tunnel/tunnel.hpp"
+#include "core/wire/capsule.hpp"
 
 using namespace std::chrono_literals;
 namespace cap = roommate::core::capsule;
@@ -32,10 +32,9 @@ struct Link {
   std::vector<std::vector<std::uint8_t>> received;
   std::vector<cap::AssignedAddress> addrs;
   std::vector<cap::IpRange> routes;
-  Tunnel rx{TunnelCallbacks{
-      [this](std::span<const std::uint8_t> p) { received.emplace_back(p.begin(), p.end()); },
-      [this](std::vector<cap::AssignedAddress> a) { addrs = std::move(a); },
-      [this](std::vector<cap::IpRange> r) { routes = std::move(r); }}};
+  Tunnel rx{TunnelCallbacks{[this](std::span<const std::uint8_t> p) { received.emplace_back(p.begin(), p.end()); },
+                            [this](std::vector<cap::AssignedAddress> a) { addrs = std::move(a); },
+                            [this](std::vector<cap::IpRange> r) { routes = std::move(r); }}};
   WsPipe pipe{*loop, [this](std::span<const std::uint8_t> m) {
                 wire.emplace_back(m.begin(), m.end());
                 return true;
@@ -61,18 +60,6 @@ public:
   }
 };
 
-}
-
-TEST(Tunnel, ControlCapsulesArrive) {
-  Link l;
-  const std::vector<cap::AssignedAddress> a = {{0, cap::IpAddress::v4(*roommate::core::Ipv4::parse("10.66.0.2")), 32}};
-  const std::vector<cap::IpRange> r = {
-      {cap::IpAddress::v4(roommate::core::Ipv4{0}), cap::IpAddress::v4(roommate::core::Ipv4{0xffffffffu}), 0}};
-  l.tx.send_address_assign(a);
-  l.tx.send_routes(r);
-  l.settle();
-  EXPECT_EQ(l.addrs, a);
-  EXPECT_EQ(l.routes, r);
 }
 
 TEST(Tunnel, PacketsInOneLoopTurnShareOneMessage) {

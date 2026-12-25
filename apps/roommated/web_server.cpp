@@ -175,7 +175,8 @@ std::optional<CertFiles> nginx_site_cert(const std::map<std::filesystem::path, s
       CertFiles c;
       for (const auto& d : s->block) {
         if (d.name == "server_name") {
-          named = named || std::any_of(d.args.begin(), d.args.end(), [&](const std::string& a) { return ascii_lower(a) == ascii_lower(name); });
+          named = named || std::any_of(d.args.begin(), d.args.end(),
+                                       [&](const std::string& a) { return ascii_lower(a) == ascii_lower(name); });
         } else if (d.name == "ssl_certificate" && d.args.size() == 1) {
           c.cert = d.args[0];
         } else if (d.name == "ssl_certificate_key" && d.args.size() == 1) {
@@ -218,8 +219,12 @@ std::vector<std::string> nginx_sites(const std::map<std::filesystem::path, std::
 std::string nginx_lines(const std::string& path, const std::string& at) {
   const bool unix_socket = at.starts_with("unix:");
   return "# Roommate VPN: add these lines to your site's server block, then reload nginx.\n"
-         "location = " + path + " {\n"
-         "    proxy_pass " + (unix_socket ? "http://" + at + ":" : "http://" + at) + ";\n"
+         "location = " +
+         path +
+         " {\n"
+         "    proxy_pass " +
+         (unix_socket ? "http://" + at + ":" : "http://" + at) +
+         ";\n"
          "    proxy_http_version 1.1;\n"
          "    proxy_set_header Upgrade $http_upgrade;\n"
          "    proxy_set_header Connection \"upgrade\";\n"
@@ -232,10 +237,15 @@ std::string nginx_lines(const std::string& path, const std::string& at) {
 
 std::string caddy_lines(const std::string& domain, const std::string& path, const std::string& at) {
   const bool unix_socket = at.starts_with("unix:");
-  return domain + " {\n"
+  return domain +
+         " {\n"
          "    # Roommate VPN: add these lines to your site's block, then reload Caddy.\n"
-         "    handle " + path + " {\n"
-         "        reverse_proxy " + (unix_socket ? "unix/" + at.substr(5) : at) + " {\n"
+         "    handle " +
+         path +
+         " {\n"
+         "        reverse_proxy " +
+         (unix_socket ? "unix/" + at.substr(5) : at) +
+         " {\n"
          "            flush_interval -1\n"
          "        }\n"
          "    }\n"

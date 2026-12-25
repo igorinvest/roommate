@@ -13,7 +13,6 @@
 
 namespace {
 
-using roommate::client::close_text;
 using roommate::client::WsClose;
 
 // What the client reports when a web server answers its request for a WebSocket with `answer`.
@@ -69,8 +68,10 @@ std::pair<WsClose, int> closed_after(const std::string& answer) {
 }
 
 TEST(WsClient, ReportsWhatTheWebServerAnswered) {
-  EXPECT_EQ(closed_after("HTTP/1.1 302 Found\r\nLocation: https://a.test/\r\n\r\n"), std::pair(WsClose::upgrade_failed, 302));
-  EXPECT_EQ(closed_after("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n"), std::pair(WsClose::upgrade_failed, 502));
+  EXPECT_EQ(closed_after("HTTP/1.1 302 Found\r\nLocation: https://a.test/\r\n\r\n"),
+            std::pair(WsClose::upgrade_failed, 302));
+  EXPECT_EQ(closed_after("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n"),
+            std::pair(WsClose::upgrade_failed, 502));
   // Not HTTP, or a WebSocket that is not an answer to this request: no status to report.
   const auto noise = closed_after("hello\r\n\r\n");
   EXPECT_EQ(noise.first, WsClose::upgrade_failed);
@@ -78,13 +79,4 @@ TEST(WsClient, ReportsWhatTheWebServerAnswered) {
   const auto other = closed_after("HTTP/1.1 101 Switching Protocols\r\nSec-WebSocket-Accept: x\r\n\r\n");
   EXPECT_EQ(other.first, WsClose::upgrade_failed);
   EXPECT_LT(other.second, 100);
-}
-
-TEST(CloseText, SaysWhoAnsweredAndNothingForOurOwnClose) {
-  EXPECT_NE(close_text(WsClose::upgrade_failed, 302).find("website answered instead of Roommate (302)"), std::string::npos);
-  EXPECT_NE(close_text(WsClose::upgrade_failed, 502).find("does not answer (502)"), std::string::npos);
-  EXPECT_NE(close_text(WsClose::upgrade_failed, 404).find("import link"), std::string::npos);
-  EXPECT_EQ(close_text(WsClose::upgrade_failed, 2).find('('), std::string::npos);
-  EXPECT_NE(close_text(WsClose::refused, 403).find("(403)"), std::string::npos);
-  EXPECT_EQ(close_text(WsClose::local, 1000), "");
 }

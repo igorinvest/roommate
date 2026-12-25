@@ -43,8 +43,8 @@ TEST(Proto, AllMessagesRoundTrip) {
   EXPECT_EQ(rc.version, "v2");
   EXPECT_EQ(rc.sha256, "abcd");
   EXPECT_EQ(roundtrip(proto::CatalogRequest{"v2"}).version, "v2");
-  auto cat = roundtrip(proto::CatalogReply{
-      "v2", {{"svc-a", "A", {"a.test"}, {}}, {"svc-b", "B", {}, {"203.0.113.11/32"}}}});
+  auto cat =
+      roundtrip(proto::CatalogReply{"v2", {{"svc-a", "A", {"a.test"}, {}}, {"svc-b", "B", {}, {"203.0.113.11/32"}}}});
   ASSERT_EQ(cat.services.size(), 2u);
   EXPECT_EQ(cat.services[0].domains, std::vector<std::string>{"a.test"});
   EXPECT_EQ(cat.services[1].prefixes, std::vector<std::string>{"203.0.113.11/32"});

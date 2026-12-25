@@ -26,7 +26,8 @@ bool save_ranges(const std::filesystem::path& path, const RangesFile& in);
 
 std::vector<roommate::core::Ipv4Prefix> extract_prefixes(std::string_view body);
 std::vector<roommate::core::Ipv4Prefix> normalize(const std::vector<roommate::core::Ipv4Prefix>& in);
-double change_share(const std::vector<roommate::core::Ipv4Prefix>& before, const std::vector<roommate::core::Ipv4Prefix>& after);
+double change_share(const std::vector<roommate::core::Ipv4Prefix>& before,
+                    const std::vector<roommate::core::Ipv4Prefix>& after);
 
 void merge_ranges(CatalogFile& catalog, const RangesFile& ranges);
 

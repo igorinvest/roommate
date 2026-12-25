@@ -48,7 +48,7 @@ struct SshError {
 
 // Runs commands somewhere: an SSH session, or a fake in tests.
 class Runner {
- public:
+public:
   virtual ~Runner() = default;
   // Runs `command` with `input` on its standard input (then end of input).
   // Fails only when the connection does.
@@ -72,13 +72,13 @@ struct Credentials {
 };
 
 class SshSession final : public Runner {
- public:
+public:
   // Connects and logs in. With `pinned` (a fingerprint, "SHA256:..."), a server showing any other host
   // key is refused before the key is offered; without it, any host key is taken (the first
   // connection) and shown by fingerprint() for the operator to accept.
   static std::expected<std::unique_ptr<SshSession>, SshError> open(const Target& target, const Credentials& creds,
-                                                                const std::string& pinned,
-                                                                std::chrono::seconds timeout);
+                                                                   const std::string& pinned,
+                                                                   std::chrono::seconds timeout);
   ~SshSession() override;
   SshSession(const SshSession&) = delete;
   SshSession& operator=(const SshSession&) = delete;
@@ -91,7 +91,7 @@ class SshSession final : public Runner {
 
   struct Impl;
 
- private:
+private:
   explicit SshSession(std::unique_ptr<Impl> impl, std::string fingerprint);
   std::unique_ptr<Impl> impl_;
   std::string fingerprint_;
