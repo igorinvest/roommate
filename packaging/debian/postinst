@@ -1,0 +1,25 @@
+#!/bin/sh
+set -e
+if [ "$1" = "configure" ]; then
+  systemd-sysusers roommated.conf >/dev/null 2>&1 || systemd-sysusers >/dev/null
+  mkdir -p /etc/roommate
+  chown root:roommated /etc/roommate
+  chmod 0750 /etc/roommate
+  # Makes the files that are not there yet; never changes one that is.
+  /usr/sbin/roommated setup || echo "roommated: fix the problem above, then run: sudo roommated restart" >&2
+  systemd-sysctl /usr/lib/sysctl.d/90-roommated.conf >/dev/null 2>&1 || true
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null || true
+    systemctl enable roommated.service >/dev/null 2>&1 || true
+    systemctl enable --now roommated-catalog.timer roommated-certificate.timer >/dev/null 2>&1 || true
+    systemctl start --no-block roommated-catalog.service >/dev/null 2>&1 || true
+    if [ -n "${2:-}" ]; then
+      systemctl try-restart roommated.service >/dev/null 2>&1 || true
+    else
+      systemctl start roommated.service >/dev/null 2>&1 || true
+    fi
+  fi
+  if [ -z "${2:-}" ]; then
+    echo "Roommate VPN server is installed. See whether it runs, and on which port: sudo roommated status"
+  fi
+fi

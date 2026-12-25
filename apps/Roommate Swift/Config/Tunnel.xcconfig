@@ -1,0 +1,14 @@
+#include "Roommate.xcconfig"
+
+PRODUCT_NAME = RoommateTunnel
+PRODUCT_BUNDLE_IDENTIFIER = $(ROOMMATE_BUNDLE_ID).tunnel
+CODE_SIGN_ENTITLEMENTS = Config/Tunnel.entitlements
+CODE_SIGN_ENTITLEMENTS[sdk=iphone*] = Config/Tunnel-iOS.entitlements
+INFOPLIST_FILE = Config/Tunnel-Info.plist
+GENERATE_INFOPLIST_FILE = YES
+INFOPLIST_KEY_CFBundleDisplayName = Roommate Tunnel
+SKIP_INSTALL = YES
+// The build script writes into the repository's build directory.
+ENABLE_USER_SCRIPT_SANDBOXING = NO
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks
+LD_RUNPATH_SEARCH_PATHS[sdk=iphone*] = $(inherited) @executable_path/Frameworks @executable_path/../../Frameworks

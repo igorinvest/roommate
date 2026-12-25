@@ -1,0 +1,55 @@
+.DS_Store
+._*
+.vscode/
+.idea/
+build/
+build-*/
+*.tar.gz
+*.tar
+/out/
+__pycache__/
+e2e-report.json
+/scope/
+
+# Xcode per-user state (user names, window layout, schemes). The project file
+# itself is shared: it holds no team ID or bundle ID, those come from an
+# ignored *.local.xcconfig (see apps/Roommate Swift/Config/Roommate.xcconfig).
+xcuserdata/
+*.xcuserstate
+DerivedData/
+.swiftpm/
+# SwiftPM build output and dependency checkouts
+.build/
+*.xcscmblueprint
+*.xccheckout
+
+# Property lists and entitlements (bundle IDs, team prefixes, app groups)
+*.plist
+*.entitlements
+# ...except the app's shared ones, which use build-setting variables only
+!/apps/Roommate Swift/Config/*.plist
+!/apps/Roommate Swift/Config/*.entitlements
+!/apps/Roommate Swift/Roommate VPN.xcodeproj/xcshareddata/IDETemplateMacros.plist
+
+# Signing material
+*.p12
+*.p8
+*.pem
+*.key
+*.cer
+*.mobileprovision
+*.provisionprofile
+*.keystore
+*.jks
+
+# Android: local SDK paths, Gradle caches, service configs
+local.properties
+.gradle/
+captures/
+google-services.json
+GoogleService-Info.plist
+
+# Local environment and secrets
+.env
+.env.*
+*.local.xcconfig

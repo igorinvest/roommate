@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily refresh of address ranges for Roommate VPN listed services
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

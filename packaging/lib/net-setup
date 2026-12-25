@@ -1,0 +1,42 @@
+#!/bin/sh
+# Firewall and NAT for roommated's TUN. Arguments (interface, pool) are for tests; the service
+# reads them from the configuration.
+set -eu
+if [ $# -eq 2 ]; then
+  IF=$1
+  POOL=$2
+else
+  set -- $(/usr/sbin/roommated --net-params)
+  IF=$1
+  POOL=$2
+fi
+modprobe -q tcp_bbr 2>/dev/null || true
+# Clients reach only the internet: never this host (roommated answers their DNS itself, in userspace),
+# never another client, never a private, loopback, link-local, multicast or reserved address.
+# The stream path applies the same rules in roommated.
+nft -f - <<RULES
+table inet roommated
+delete table inet roommated
+table inet roommated {
+  set special {
+    type ipv4_addr; flags interval;
+    elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12,
+                 192.0.0.0/24, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 }
+  }
+  chain input {
+    type filter hook input priority 0; policy accept;
+    iifname "$IF" drop
+  }
+  chain forward {
+    type filter hook forward priority 0; policy accept;
+    iifname "$IF" oifname "$IF" drop
+    iifname "$IF" ip daddr @special drop
+    oifname "$IF" tcp flags syn tcp option maxseg size set rt mtu
+    iifname "$IF" tcp flags syn tcp option maxseg size set rt mtu
+  }
+  chain postrouting {
+    type nat hook postrouting priority srcnat;
+    ip saddr $POOL oifname != "$IF" masquerade
+  }
+}
+RULES

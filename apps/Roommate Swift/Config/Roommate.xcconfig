@@ -1,0 +1,37 @@
+// Shared build settings for the Roommate macOS app and its tunnel extension.
+//
+// Signing and identity are left to whoever builds the app. Put your own values in
+// Config/Roommate.local.xcconfig (ignored by git), for example:
+//
+//   DEVELOPMENT_TEAM = ABCDE12345
+//   ROOMMATE_BUNDLE_ID = com.yourcompany.roommate
+//
+// The tunnel extension needs the Network Extensions capability, which needs a paid Apple
+// Developer account. Without a team the app still builds (unsigned), but macOS will not run the
+// tunnel. The iOS simulator cannot run packet tunnels: test on a real iPhone.
+
+ROOMMATE_BUNDLE_ID = org.example.roommate
+DEVELOPMENT_TEAM =
+CODE_SIGN_STYLE = Automatic
+MACOSX_DEPLOYMENT_TARGET = 13.0
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+
+// One app and one tunnel extension for macOS and iOS (iPhone and iPad).
+SDKROOT = auto
+SUPPORTED_PLATFORMS = macosx iphoneos iphonesimulator
+SUPPORTS_MACCATALYST = NO
+SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO
+TARGETED_DEVICE_FAMILY = 1,2
+MARKETING_VERSION = 0.1
+CURRENT_PROJECT_VERSION = 1
+
+// Where Scripts/build-core.sh puts libroommate_apple.a (the C++ client and server manager).
+ROOMMATE_CORE_DIR = $(PROJECT_TEMP_DIR)/roommate-core/$(CONFIGURATION)$(EFFECTIVE_PLATFORM_NAME)
+ROOMMATE_CORE_INCLUDE = $(SRCROOT)/../../src/platform/apple
+LIBRARY_SEARCH_PATHS = $(inherited) $(ROOMMATE_CORE_DIR)
+ROOMMATE_MANAGER_INCLUDE = $(SRCROOT)/../../src/manager
+SWIFT_INCLUDE_PATHS = $(inherited) $(ROOMMATE_CORE_INCLUDE) $(ROOMMATE_MANAGER_INCLUDE)
+OTHER_LDFLAGS = $(inherited) -lroommate_apple -lc++ -lresolv -framework SystemConfiguration -framework CoreFoundation
+DEAD_CODE_STRIPPING = YES
+
+#include? "Roommate.local.xcconfig"

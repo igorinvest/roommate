@@ -1,0 +1,13 @@
+#include "Roommate.xcconfig"
+
+PRODUCT_NAME = Roommate
+PRODUCT_BUNDLE_IDENTIFIER = $(ROOMMATE_BUNDLE_ID)
+CODE_SIGN_ENTITLEMENTS = Config/App.entitlements
+CODE_SIGN_ENTITLEMENTS[sdk=iphone*] = Config/App-iOS.entitlements
+INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*] = YES
+INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*] = YES
+INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone[sdk=iphone*] = UIInterfaceOrientationPortrait
+INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad[sdk=iphone*] = UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+INFOPLIST_KEY_CFBundleDisplayName = Roommate
+INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.utilities
+INFOPLIST_KEY_NSHumanReadableCopyright =

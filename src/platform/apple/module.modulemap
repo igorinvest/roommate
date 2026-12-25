@@ -1,0 +1,4 @@
+module RoommateCore {
+  header "tunnel.h"
+  export *
+}

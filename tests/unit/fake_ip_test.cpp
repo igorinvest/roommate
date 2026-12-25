@@ -1,0 +1,59 @@
+#include <gtest/gtest.h>
+
+#include "server/dns/fake_ip.hpp"
+
+using namespace roommate::core;
+using roommate::server::FakePool;
+using std::chrono::milliseconds;
+
+namespace {
+
+Ipv4 A(const char* s) { return *Ipv4::parse(s); }
+
+}
+
+TEST(FakePool, MapsBothWaysAndReuses) {
+  FakePool pool(*Ipv4Prefix::parse("198.18.0.0/15"));
+  EXPECT_EQ(pool.capacity(), 131070u);
+  auto f1 = pool.map(A("203.0.113.10"), "svc-a", milliseconds(1));
+  auto f2 = pool.map(A("203.0.113.11"), "svc-b", milliseconds(2));
+  ASSERT_TRUE(f1 && f2);
+  EXPECT_NE(*f1, *f2);
+  EXPECT_TRUE(Ipv4Prefix::parse("198.18.0.0/15")->contains(*f1));
+  EXPECT_NE(*f1, A("198.18.0.0"));
+  EXPECT_EQ(pool.map(A("203.0.113.10"), "svc-c", milliseconds(3)), f1);
+  auto hit = pool.real_for(*f1, milliseconds(4));
+  ASSERT_TRUE(hit);
+  EXPECT_EQ(hit->real, A("203.0.113.10"));
+  EXPECT_EQ(*hit->service, "svc-c");
+  EXPECT_EQ(pool.fake_for(A("203.0.113.11"), milliseconds(5)), f2);
+  EXPECT_FALSE(pool.real_for(A("198.18.9.9"), milliseconds(6)));
+  EXPECT_FALSE(pool.fake_for(A("1.1.1.1"), milliseconds(6)));
+}
+
+TEST(FakePool, EvictsLeastRecentlyUsedWhenFull) {
+  FakePool pool(*Ipv4Prefix::parse("198.18.0.0/30"));
+  ASSERT_EQ(pool.capacity(), 2u);
+  auto f1 = pool.map(A("1.0.0.1"), "s", milliseconds(1));
+  auto f2 = pool.map(A("1.0.0.2"), "s", milliseconds(2));
+  ASSERT_TRUE(f1 && f2);
+  ASSERT_TRUE(pool.real_for(*f1, milliseconds(3)));
+  auto f3 = pool.map(A("1.0.0.3"), "s", milliseconds(4));
+  ASSERT_TRUE(f3);
+  EXPECT_EQ(*f3, *f2);
+  EXPECT_FALSE(pool.fake_for(A("1.0.0.2"), milliseconds(5)));
+  EXPECT_EQ(pool.fake_for(A("1.0.0.1"), milliseconds(5)), f1);
+  EXPECT_EQ(pool.size(), 2u);
+}
+
+TEST(FakePool, ExpiresIdle) {
+  FakePool pool(*Ipv4Prefix::parse("198.18.0.0/24"));
+  auto f1 = pool.map(A("1.0.0.1"), "s", milliseconds(10));
+  pool.map(A("1.0.0.2"), "s", milliseconds(20));
+  pool.fake_for(A("1.0.0.1"), milliseconds(30));
+  EXPECT_EQ(pool.expire(milliseconds(25)), 1u);
+  EXPECT_EQ(pool.size(), 1u);
+  EXPECT_EQ(pool.fake_for(A("1.0.0.1"), milliseconds(40)), f1);
+  EXPECT_EQ(pool.expire(milliseconds(100)), 1u);
+  EXPECT_EQ(pool.size(), 0u);
+}

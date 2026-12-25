@@ -1,0 +1,27 @@
+[Unit]
+Description=Roommate VPN server: refresh address ranges for listed services
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=roommated
+Group=roommated
+StateDirectory=roommated
+ExecStart=/usr/sbin/roommated catalog refresh
+ExecStartPost=+-/bin/systemctl try-reload-or-restart roommated.service
+SuccessExitStatus=1
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+UMask=0027

@@ -1,0 +1,52 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <vector>
+
+#include "core/base/net.hpp"
+
+namespace roommate::core::packet {
+
+struct Meta {
+  std::uint8_t version = 0;
+  std::uint8_t protocol = 0;
+  std::size_t size = 0;
+  std::size_t header_size = 0;
+  std::uint16_t src_port = 0;
+  std::uint16_t dst_port = 0;
+  std::uint8_t tcp_flags = 0;
+  std::size_t payload_size = 0;
+  bool payload_starts_tls_handshake = false;
+};
+
+inline constexpr std::uint8_t proto_icmp = 1;
+inline constexpr std::uint8_t proto_tcp = 6;
+inline constexpr std::uint8_t proto_udp = 17;
+
+std::optional<Meta> inspect(std::span<const std::uint8_t> pkt) noexcept;
+
+std::optional<Ipv4> src_v4(std::span<const std::uint8_t> pkt) noexcept;
+std::optional<Ipv4> dst_v4(std::span<const std::uint8_t> pkt) noexcept;
+
+// The TCP or UDP port the packet goes to. Empty for other protocols and for the later fragments of a
+// packet, which carry no port.
+std::optional<std::uint16_t> dst_port_v4(std::span<const std::uint8_t> pkt) noexcept;
+
+bool set_src_v4(std::span<std::uint8_t> pkt, Ipv4 addr) noexcept;
+bool set_dst_v4(std::span<std::uint8_t> pkt, Ipv4 addr) noexcept;
+
+struct Udp4 {
+  Ipv4 src;
+  Ipv4 dst;
+  std::uint16_t src_port = 0;
+  std::uint16_t dst_port = 0;
+  std::span<const std::uint8_t> payload;
+};
+
+std::optional<Udp4> udp_v4(std::span<const std::uint8_t> pkt) noexcept;
+std::vector<std::uint8_t> build_udp_v4(Ipv4 src, std::uint16_t src_port, Ipv4 dst, std::uint16_t dst_port,
+                                       std::span<const std::uint8_t> payload);
+
+}

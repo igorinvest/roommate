@@ -1,0 +1,502 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		AEA9560C30DB400000B72FCD /* RoommateTunnel.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = AEA9560130DB400000B72FCD /* RoommateTunnel.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		AEA9560D30DB400000B72FCD /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AEA9552130DB216C00B72FCD /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AEA9560330DB400000B72FCD;
+			remoteInfo = RoommateTunnel;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		AEA9560B30DB400000B72FCD /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				AEA9560C30DB400000B72FCD /* RoommateTunnel.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		AEA9552930DB216C00B72FCD /* Roommate.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Roommate.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AEA955F030DB300000B72FCD /* Roommate.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Roommate.xcconfig; sourceTree = "<group>"; };
+		AEA9560130DB400000B72FCD /* RoommateTunnel.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = RoommateTunnel.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		AEA9561030DB400000B72FCD /* App.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = App.xcconfig; sourceTree = "<group>"; };
+		AEA9561130DB400000B72FCD /* Tunnel.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Tunnel.xcconfig; sourceTree = "<group>"; };
+		AEA9561230DB400000B72FCD /* build-core.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; name = "build-core.sh"; path = "Scripts/build-core.sh"; sourceTree = "<group>"; };
+		AEA9561330DB400000B72FCD /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
+		AEA9561430DB400000B72FCD /* Tunnel.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Tunnel.entitlements; sourceTree = "<group>"; };
+		AEA9561530DB400000B72FCD /* Tunnel-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Tunnel-Info.plist"; sourceTree = "<group>"; };
+		AEA9561730DB400000B72FCD /* App-iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "App-iOS.entitlements"; sourceTree = "<group>"; };
+		AEA9561830DB400000B72FCD /* Tunnel-iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "Tunnel-iOS.entitlements"; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		AEA9552B30DB216C00B72FCD /* Roommate VPN */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = "Roommate VPN";
+			sourceTree = "<group>";
+		};
+		AEA9560230DB400000B72FCD /* RoommateTunnel */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = RoommateTunnel;
+			sourceTree = "<group>";
+		};
+		AEA9561630DB400000B72FCD /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		AEA9552630DB216C00B72FCD /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AEA9560530DB400000B72FCD /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		AEA9552030DB216C00B72FCD = {
+			isa = PBXGroup;
+			children = (
+				AEA9552B30DB216C00B72FCD /* Roommate VPN */,
+				AEA9560230DB400000B72FCD /* RoommateTunnel */,
+				AEA9561630DB400000B72FCD /* Shared */,
+				AEA9560F30DB400000B72FCD /* Config */,
+				AEA9561230DB400000B72FCD /* build-core.sh */,
+				AEA9552A30DB216C00B72FCD /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		AEA9552A30DB216C00B72FCD /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				AEA9552930DB216C00B72FCD /* Roommate.app */,
+				AEA9560130DB400000B72FCD /* RoommateTunnel.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		AEA9560F30DB400000B72FCD /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				AEA955F030DB300000B72FCD /* Roommate.xcconfig */,
+				AEA9561030DB400000B72FCD /* App.xcconfig */,
+				AEA9561130DB400000B72FCD /* Tunnel.xcconfig */,
+				AEA9561330DB400000B72FCD /* App.entitlements */,
+				AEA9561430DB400000B72FCD /* Tunnel.entitlements */,
+				AEA9561730DB400000B72FCD /* App-iOS.entitlements */,
+				AEA9561830DB400000B72FCD /* Tunnel-iOS.entitlements */,
+				AEA9561530DB400000B72FCD /* Tunnel-Info.plist */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		AEA9552830DB216C00B72FCD /* Roommate VPN */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AEA9553430DB216E00B72FCD /* Build configuration list for PBXNativeTarget "Roommate VPN" */;
+			buildPhases = (
+				AEA9552530DB216C00B72FCD /* Sources */,
+				AEA9552630DB216C00B72FCD /* Frameworks */,
+				AEA9552730DB216C00B72FCD /* Resources */,
+				AEA9560B30DB400000B72FCD /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				AEA9560E30DB400000B72FCD /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				AEA9552B30DB216C00B72FCD /* Roommate VPN */,
+				AEA9561630DB400000B72FCD /* Shared */,
+			);
+			name = "Roommate VPN";
+			packageProductDependencies = (
+			);
+			productName = "Roommate Swift";
+			productReference = AEA9552930DB216C00B72FCD /* Roommate.app */;
+			productType = "com.apple.product-type.application";
+		};
+		AEA9560330DB400000B72FCD /* RoommateTunnel */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AEA9560830DB400000B72FCD /* Build configuration list for PBXNativeTarget "RoommateTunnel" */;
+			buildPhases = (
+				AEA9560730DB400000B72FCD /* Build Roommate core */,
+				AEA9560430DB400000B72FCD /* Sources */,
+				AEA9560530DB400000B72FCD /* Frameworks */,
+				AEA9560630DB400000B72FCD /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				AEA9560230DB400000B72FCD /* RoommateTunnel */,
+				AEA9561630DB400000B72FCD /* Shared */,
+			);
+			name = RoommateTunnel;
+			packageProductDependencies = (
+			);
+			productName = RoommateTunnel;
+			productReference = AEA9560130DB400000B72FCD /* RoommateTunnel.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		AEA9552130DB216C00B72FCD /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2630;
+				LastUpgradeCheck = 2630;
+				TargetAttributes = {
+					AEA9552830DB216C00B72FCD = {
+						CreatedOnToolsVersion = 26.3;
+					};
+					AEA9560330DB400000B72FCD = {
+						CreatedOnToolsVersion = 26.3;
+					};
+				};
+			};
+			buildConfigurationList = AEA9552430DB216C00B72FCD /* Build configuration list for PBXProject "Roommate VPN" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = AEA9552030DB216C00B72FCD;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = AEA9552A30DB216C00B72FCD /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				AEA9552830DB216C00B72FCD /* Roommate VPN */,
+				AEA9560330DB400000B72FCD /* RoommateTunnel */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		AEA9552730DB216C00B72FCD /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AEA9560630DB400000B72FCD /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		AEA9560730DB400000B72FCD /* Build Roommate core */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Roommate core";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(ROOMMATE_CORE_DIR)/libroommate_apple.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "exec \"$SRCROOT/Scripts/build-core.sh\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		AEA9552530DB216C00B72FCD /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AEA9560430DB400000B72FCD /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		AEA9560E30DB400000B72FCD /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = AEA9560330DB400000B72FCD /* RoommateTunnel */;
+			targetProxy = AEA9560D30DB400000B72FCD /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		AEA9553230DB216E00B72FCD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		AEA9553330DB216E00B72FCD /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		AEA9553530DB216E00B72FCD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = AEA9561030DB400000B72FCD /* App.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				"LD_RUNPATH_SEARCH_PATHS[sdk=iphone*]" = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		AEA9553630DB216E00B72FCD /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = AEA9561030DB400000B72FCD /* App.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				"LD_RUNPATH_SEARCH_PATHS[sdk=iphone*]" = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		AEA9560930DB400000B72FCD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = AEA9561130DB400000B72FCD /* Tunnel.xcconfig */;
+			buildSettings = {
+				ENABLE_HARDENED_RUNTIME = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		AEA9560A30DB400000B72FCD /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = AEA9561130DB400000B72FCD /* Tunnel.xcconfig */;
+			buildSettings = {
+				ENABLE_HARDENED_RUNTIME = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		AEA9552430DB216C00B72FCD /* Build configuration list for PBXProject "Roommate VPN" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AEA9553230DB216E00B72FCD /* Debug */,
+				AEA9553330DB216E00B72FCD /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AEA9553430DB216E00B72FCD /* Build configuration list for PBXNativeTarget "Roommate VPN" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AEA9553530DB216E00B72FCD /* Debug */,
+				AEA9553630DB216E00B72FCD /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AEA9560830DB400000B72FCD /* Build configuration list for PBXNativeTarget "RoommateTunnel" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AEA9560930DB400000B72FCD /* Debug */,
+				AEA9560A30DB400000B72FCD /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = AEA9552130DB216C00B72FCD /* Project object */;
+}

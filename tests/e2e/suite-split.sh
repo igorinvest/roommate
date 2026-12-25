@@ -1,0 +1,384 @@
+source "$HERE/lib.sh"
+
+CATALOG=$STATE_DIR/catalog.toml
+
+write_catalog() {
+  cat >"$CATALOG" <<EOF
+version = "$1"
+
+[[service]]
+id = "svc-site"
+name = "Site"
+domains = ["site.test"]
+prefixes = ["$INTERNET_IP/32"]
+
+[[service]]
+id = "svc-two"
+name = "Two"
+domains = ["two.test"]
+prefixes = ["$INTERNET_IP2/32"]
+
+[[service]]
+id = "svc-name"
+name = "Name"
+domains = ["name.test"]
+prefixes = []
+
+[[service]]
+id = "svc-huge"
+name = "Huge"
+domains = ["huge.test"]
+prefixes = ["64.0.0.0/8"]
+
+[[service]]
+id = "svc-off"
+name = "Off"
+default = false
+domains = ["off.test"]
+prefixes = ["203.0.113.12/32"]
+
+[[service]]
+id = "svc-fetch"
+name = "Fetch"
+domains = ["fetch.test"]
+prefixes = ["203.0.113.13/32"]
+asn = [64500]
+ranges_url = "https://sources.test:8443/list.txt"
+EOF
+}
+
+set_services() {
+  sed -i '/^services = /d' "$STATE_DIR/roommate.toml"
+  sed -i "1i services = [$1]" "$STATE_DIR/roommate.toml"
+}
+
+SOURCES=$STATE_DIR/sources
+RANGES=$STATE_DIR/ranges.toml
+
+write_sources() {
+  mkdir -p "$SOURCES"
+  printf '# ranges\n%s\n' "$1" >"$SOURCES/list.txt"
+  printf '{"data": {"prefixes": [{"prefix": "%s"}, {"prefix": "2001:db8::/32"}]}}\n' "$2" >"$SOURCES/as64500.json"
+}
+
+mkdir -p "$STATE_DIR"
+write_catalog 1
+write_sources 203.0.113.64/27 203.0.113.192/27
+
+EXTRA_SERVER_TOML="[routing]
+mode = \"listed\"
+catalog = \"$CATALOG\"
+ranges = \"$RANGES\"
+ripe_url = \"https://sources.test:8443/as{asn}.json\"
+sources_ca = \"$PKI/ca.crt\""
+EXTRA_CLIENT_TOML='routing = "listed"
+services = ["svc-two", "svc-name"]'
+DNS_ANSWERS="site.test=$INTERNET_IP name.test=$INTERNET_IP two.test=$INTERNET_IP2"
+GATEWAY=10.66.0.1
+FAKE_RANGE=198.18.0.0/15
+
+ns "$NS_I" ip addr add 192.0.2.53/24 dev dom0
+start_bg dns-domestic "$NS_I" python3 "$HERE/helpers.py" dns 192.0.2.53 site.test=$INTERNET_IP
+
+MAX_RECONNECTS=30
+ROUTES_BEFORE=$(route_count)
+RESOLV_BEFORE=$(ns "$NS_C" cat /etc/resolv.conf | sha256sum)
+
+start_stack
+
+make_sources_cert() {
+  openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=sources.test \
+    -keyout "$PKI/sources.key" -out "$PKI/sources.csr" >/dev/null 2>&1
+  printf 'subjectAltName=DNS:sources.test\nextendedKeyUsage=serverAuth\n' >"$PKI/sources.ext"
+  openssl x509 -req -in "$PKI/sources.csr" -CA "$PKI/ca.crt" -CAkey "$PKI/ca.key" -CAcreateserial -days 2 \
+    -extfile "$PKI/sources.ext" -out "$PKI/sources.crt" >/dev/null 2>&1
+}
+make_sources_cert
+start_bg https-sources "$NS_N" python3 "$HERE/helpers.py" https-files $INTERNET_IP 8443 "$SOURCES" "$PKI/sources.crt" "$PKI/sources.key"
+wait_for 50 listening "$NS_N" t 8443
+
+list_services() {
+  mkdir -p "$STATE_DIR/roommate"
+  write_client_config "$STATE_DIR/roommate.toml" "$SECRET"
+  ns "$NS_C" timeout 20 "$ROOMMATE" services -c "$STATE_DIR/roommate.toml" >"$STATE_DIR/services.out"
+  cat "$STATE_DIR/services.out"
+  [[ $(wc -l <"$STATE_DIR/services.out") -eq 6 ]] && grep -q '^svc-two' "$STATE_DIR/services.out" &&
+    grep -qE '^svc-off.*off$' "$STATE_DIR/services.out" && grep -qE '^svc-site.*on$' "$STATE_DIR/services.out"
+}
+check split.lists_services list_services
+check split.services_leaves_no_interface expect_fail ns "$NS_C" ip link show roommate0
+
+give_ipv6
+start_client
+
+tunnel_routes() { ns "$NS_C" ip -4 route show dev roommate0 | awk '{print $1}' | grep -v "^10\.66\.\|^$FAKE_RANGE" | sort | tr '\n' ' '; }
+
+routes_are() {
+  local want=$1 got
+  got=$(tunnel_routes)
+  [[ $got == "$want" ]]
+}
+
+routes_wait() { wait_for 100 routes_are "$1" || { echo "routes: $(tunnel_routes)"; return 1; }; }
+
+check tunnel.up wait_for 100 tunnel_up
+check ipv6.left_alone_in_listed_mode ipv6_direct
+check split.routes_exactly_selected routes_wait "$INTERNET_IP2 "
+check split.selected_reachable fetch_and_hash "$NS_C" http://$INTERNET_IP2 1m.bin
+check split.selected_exit_is_server grep -q "^$SERVER_NET_IP " "$STATE_DIR/http-internet.log"
+check dns.system_resolver_is_gateway ns "$NS_C" grep -qx "nameserver $GATEWAY" /etc/resolv.conf
+check split.huge_prefix_skipped grep -q 'event=policy_prefix_rejected' "$STATE_DIR/roommated.log"
+check dns.fake_range_and_gateway_routed bash -c "ip netns exec $NS_C ip route show dev roommate0 | grep -q '^$FAKE_RANGE' && ip netns exec $NS_C ip route get $GATEWAY | grep -q 'dev roommate0'"
+
+in_fake_range() { python3 -c "import ipaddress,sys; sys.exit(0 if ipaddress.ip_address('$1') in ipaddress.ip_network('$FAKE_RANGE') else 1)"; }
+
+FAKE=
+selected_name_fake() {
+  FAKE=$(ns "$NS_C" python3 "$HERE/helpers.py" resolve name.test $GATEWAY) || { echo "$FAKE"; return 1; }
+  echo "name.test -> $FAKE"
+  in_fake_range "$FAKE"
+}
+check dns.selected_name_gets_fake_ip selected_name_fake
+
+selected_name_loads() {
+  local before
+  before=$(wc -l <"$STATE_DIR/http-internet.log")
+  fetch_and_hash "$NS_C" http://$FAKE 1m.bin || return 1
+  tail -n +$((before + 1)) "$STATE_DIR/http-internet.log" | grep -q "^$SERVER_NET_IP "
+}
+check dns.selected_name_loads_via_server selected_name_loads
+check dns.same_name_same_fake bash -c "[[ \$(ip netns exec $NS_C python3 $HERE/helpers.py resolve name.test $GATEWAY) == \$0 ]]" "$FAKE"
+
+unselected_via_original() {
+  local ip
+  ip=$(ns "$NS_C" python3 "$HERE/helpers.py" resolve site.test) || return 1
+  echo "site.test -> $ip"
+  [[ $ip == "$INTERNET_IP" ]] && ns "$NS_C" ip route get "$ip" | grep -q 'dev eth0'
+}
+check dns.unselected_name_via_original_resolver_goes_direct unselected_via_original
+check dns.selected_name_via_system_resolver bash -c "[[ \$(ip netns exec $NS_C python3 $HERE/helpers.py resolve name.test) == $FAKE ]]"
+check dns.canary_nxdomain bash -c "[[ \$(ip netns exec $NS_C python3 $HERE/helpers.py resolve use-application-dns.net) == rcode=3 ]]"
+
+servfail_while_reconnecting() {
+  local rc=0 got other
+  kill "$(cat "$STATE_DIR/nginx.pid")"
+  wait_for 50 bash -c "tail -n 3 $STATE_DIR/roommate.log | grep -q reconnecting" || rc=1
+  got=$(ns "$NS_C" python3 "$HERE/helpers.py" resolve name.test) || true
+  other=$(ns "$NS_C" python3 "$HERE/helpers.py" resolve site.test) || true
+  echo "while down: name.test=$got site.test=$other"
+  if [[ $TRANSPORT == quic ]]; then
+    [[ $got == rcode=2 || $got == "$FAKE" ]] || rc=1
+  else
+    [[ $got == rcode=2 ]] || rc=1
+  fi
+  [[ $other == "$INTERNET_IP" ]] || rc=1
+  local before
+  before=$(grep -c 'event=session_resumed' "$STATE_DIR/roommated.log" || true)
+  start_nginx
+  wait_for 150 bash -c "[[ \$(grep -c 'event=session_resumed' $STATE_DIR/roommated.log) -gt $before ]]" || rc=1
+  wait_for 50 bash -c "[[ \$(ip netns exec $NS_C python3 $HERE/helpers.py resolve name.test) == $FAKE ]]" || rc=1
+  return $rc
+}
+check dns.servfail_for_selected_while_reconnecting servfail_while_reconnecting
+
+no_selected_leak() {
+  echo "domestic resolver saw: $(sort -u "$STATE_DIR/dns-domestic.log" | tr '\n' ' ')"
+  grep -q '^site\.test$' "$STATE_DIR/dns-domestic.log" && ! grep -qE '(^|\.)name\.test$' "$STATE_DIR/dns-domestic.log"
+}
+check dns.no_selected_name_at_original_resolver no_selected_leak
+check dns.unmapped_fake_dropped expect_fail ns "$NS_C" curl -fsS --max-time 3 -o /dev/null http://198.18.200.200/1k.bin
+
+unselected_goes_direct() {
+  local cap=$STATE_DIR/direct.pcap
+  ns "$NS_C" ip route get $INTERNET_IP | grep -q 'dev eth0' || return 1
+  ns "$NS_C" timeout 5 tcpdump -n -i eth0 -w "$cap" "host $INTERNET_IP" >/dev/null 2>&1 &
+  local dump=$!
+  sleep 1
+  ns "$NS_C" curl -fsS --max-time 2 -o /dev/null http://$INTERNET_IP/1k.bin && return 1
+  wait $dump || true
+  [[ $(tcpdump -n -r "$cap" 2>/dev/null | wc -l) -gt 0 ]]
+}
+check split.unselected_goes_direct unselected_goes_direct
+
+domestic_direct() {
+  ns "$NS_C" ip route get $DOMESTIC_IP | grep -q 'dev eth0' && fetch_and_hash "$NS_C" http://$DOMESTIC_IP 1m.bin
+}
+check split.domestic_direct domestic_direct
+
+forged_dropped() {
+  local dst=$1 cap=$STATE_DIR/forged.pcap seen rc=0
+  ns "$NS_S" timeout 6 tcpdump -n -i roommated0 -w "$cap" "host $dst" >/dev/null 2>&1 &
+  local dump=$!
+  sleep 1
+  ns "$NS_C" ip route add $dst/32 dev roommate0
+  ns "$NS_C" curl -fsS --max-time 3 -o /dev/null http://$dst/1k.bin && rc=1
+  ns "$NS_C" ip route del $dst/32 dev roommate0
+  wait $dump || true
+  seen=$(tcpdump -n -r "$cap" 2>/dev/null | wc -l)
+  echo "seen_on_server=$seen"
+  [[ $rc -eq 0 && $seen -eq 0 ]]
+}
+check split.forged_route_dropped_by_server forged_dropped $INTERNET_IP
+
+connecting_count() { grep -c 'connecting' "$STATE_DIR/roommate.log" || true; }
+
+reselect_live() {
+  local before
+  before=$(connecting_count)
+  set_services '"svc-two", "svc-site", "svc-name"'
+  kill -HUP "$(cat "$STATE_DIR/roommate.pid")"
+  routes_wait "203.0.113.10/31 " || return 1
+  fetch_and_hash "$NS_C" http://$INTERNET_IP 1m.bin || return 1
+  echo "connecting before=$before after=$(connecting_count)"
+  [[ $(connecting_count) -eq $before ]]
+}
+check split.reselect_without_reconnect reselect_live
+check dns.name_inside_selected_prefix_gets_real_ip bash -c "[[ \$(ip netns exec $NS_C python3 $HERE/helpers.py resolve name.test $GATEWAY) == $INTERNET_IP ]]"
+
+catalog_count() { grep -c ':[0-9][0-9] catalog ' "$STATE_DIR/roommate.log" || true; }
+
+catalog_reload() {
+  local before conn
+  before=$(catalog_count)
+  conn=$(connecting_count)
+  write_catalog 2
+  "$ROOMMATED" -c "$STATE_DIR/roommated.toml" reload || return 1
+  wait_for 50 bash -c "[[ \$(grep -c ':[0-9][0-9] catalog ' $STATE_DIR/roommate.log) -gt $before ]]" || return 1
+  routes_wait "203.0.113.10/31 " || return 1
+  echo "connecting before=$conn after=$(connecting_count)"
+  [[ $(connecting_count) -eq $conn ]]
+}
+check split.catalog_update_without_reconnect_via_reload_command catalog_reload
+
+refresh() { ns "$NS_S" "$ROOMMATED" -c "$STATE_DIR/roommated.toml" catalog refresh "$@" >>"$STATE_DIR/refresh.log" 2>&1; }
+ranges_has() { grep -q "\"$1\"" "$RANGES"; }
+
+refresh_writes() {
+  catalog_count >"$STATE_DIR/catalog-before-refresh"
+  refresh || { cat "$STATE_DIR/refresh.log"; return 1; }
+  grep -q 'ranges saved; applied' "$STATE_DIR/refresh.log" || { cat "$STATE_DIR/refresh.log"; return 1; }
+  cat "$RANGES"
+  ranges_has 203.0.113.64/27 && ranges_has 203.0.113.192/27 && ! grep -q 'svc-site\|2001:db8' "$RANGES"
+}
+check catalog.refresh_fetches_url_and_asn refresh_writes
+
+# The refresh applied the ranges itself; the client gets the new catalog without a reload.
+refreshed_reach_client() {
+  local before
+  before=$(cat "$STATE_DIR/catalog-before-refresh")
+  wait_for 50 bash -c "[[ \$(grep -c ':[0-9][0-9] catalog ' $STATE_DIR/roommate.log) -gt $before ]]" || return 1
+  set_services '"svc-fetch"'
+  kill -HUP "$(cat "$STATE_DIR/roommate.pid")"
+  routes_wait "203.0.113.13 203.0.113.192/27 203.0.113.64/27 "
+}
+check catalog.refreshed_and_manual_ranges_reach_client refreshed_reach_client
+
+big_change_held() {
+  write_sources 203.0.113.128/27 203.0.113.224/27
+  refresh
+  local rc=$?
+  echo "rc=$rc"
+  [[ $rc -eq 4 ]] && grep -q 'held back' "$STATE_DIR/refresh.log" && ranges_has 203.0.113.64/27 && ! ranges_has 203.0.113.128/27
+}
+check catalog.big_change_held_back big_change_held
+
+accept_change() {
+  refresh --accept || return 1
+  ranges_has 203.0.113.128/27 && ranges_has 203.0.113.224/27 && ! ranges_has 203.0.113.64/27
+}
+check catalog.accept_takes_change accept_change
+
+failed_keeps() {
+  rm -f "$SOURCES/list.txt"
+  refresh
+  local rc=$?
+  echo "rc=$rc"
+  [[ $rc -eq 4 ]] && grep -q 'keeping the previous' "$STATE_DIR/refresh.log" && ranges_has 203.0.113.128/27
+}
+check catalog.failed_fetch_keeps_last_good failed_keeps
+
+untrusted_refused() {
+  sed -i '/^sources_ca/d' "$STATE_DIR/roommated.toml"
+  write_sources 203.0.113.128/27 203.0.113.224/27
+  refresh
+  local rc=$?
+  write_server_config
+  echo "rc=$rc"
+  [[ $rc -eq 4 ]] && grep -q 'not trusted' "$STATE_DIR/refresh.log" && ranges_has 203.0.113.128/27
+}
+check catalog.untrusted_source_refused untrusted_refused
+
+huge_not_routed() {
+  set_services '"svc-two", "svc-huge"'
+  kill -HUP "$(cat "$STATE_DIR/roommate.pid")"
+  routes_wait "$INTERNET_IP2 "
+}
+check split.huge_never_routed huge_not_routed
+check split.forged_domestic_dropped_by_server forged_dropped $DOMESTIC_IP
+check split.domestic_still_direct domestic_direct
+
+check dns.deselected_fake_dropped expect_fail ns "$NS_C" curl -fsS --max-time 3 -o /dev/null http://$FAKE/1k.bin
+
+# From Wi-Fi to mobile data: another way out, and the new network writes its own resolver into resolv.conf,
+# as DHCP does. The old resolver is out of reach there.
+new_network() {
+  local dev=$1 gw=$2 other=$3 resolver=$4 before
+  before=$(grep -c 'event=session_resumed' "$STATE_DIR/roommated.log" || true)
+  printf 'nameserver %s\n' "$resolver" >"/etc/netns/$NS_C/resolv.conf"
+  ns "$NS_C" ip link set "$dev" up
+  ns "$NS_C" ip route replace default via "$gw" dev "$dev"
+  ns "$NS_C" ip link set "$other" down
+  wait_for 150 bash -c "[[ \$(grep -c 'event=session_resumed' $STATE_DIR/roommated.log) -gt $before ]]"
+}
+names_after_moving() {
+  local rc=0 site two
+  ns "$NS_I" ip addr add 10.200.3.53/32 dev dom0
+  start_bg dns-mobile "$NS_I" python3 "$HERE/helpers.py" dns 10.200.3.53 site.test=$INTERNET_IP two.test=$INTERNET_IP2
+  ns "$NS_I" ip addr del 192.0.2.53/24 dev dom0
+  new_network eth1 $ISP_CLIENT_IP2 eth0 10.200.3.53 || rc=1
+  # Asked the way every program does, through resolv.conf.
+  site=$(ns "$NS_C" python3 "$HERE/helpers.py" resolve site.test) || true
+  two=$(ns "$NS_C" python3 "$HERE/helpers.py" resolve two.test) || true
+  echo "resolv.conf: $(ns "$NS_C" cat /etc/resolv.conf); site.test=$site two.test=$two; new resolver saw: $(sort -u "$STATE_DIR/dns-mobile.log" | tr '\n' ' ')"
+  [[ $site == "$INTERNET_IP" && $two == "$INTERNET_IP2" ]] || rc=1
+  grep -q '^site\.test$' "$STATE_DIR/dns-mobile.log" && ! grep -q '^two\.test$' "$STATE_DIR/dns-mobile.log" || rc=1
+  return $rc
+}
+check dns.new_network_new_resolver names_after_moving
+ns "$NS_I" ip addr add 192.0.2.53/24 dev dom0
+check dns.back_to_the_first_network new_network eth0 $ISP_CLIENT_IP eth1 192.0.2.53
+ns "$NS_C" ip link set eth1 up
+
+selection_not_stored() {
+  local hits=0
+  grep -qE "svc-(two|site|name)|name\.test|site\.test" "$STATE_DIR/roommated.log" && { echo "roommated.log"; hits=1; }
+  grep -rlsI --exclude-dir=vpne2e-big 'svc-two' /tmp /var/tmp /var/lib && hits=1
+  [[ $hits -eq 0 ]]
+}
+check split.selection_not_stored selection_not_stored
+
+stop_client() {
+  kill -TERM "$(cat "$STATE_DIR/roommate.pid")"
+  wait_for 50 bash -c "! kill -0 $(cat "$STATE_DIR/roommate.pid") 2>/dev/null"
+}
+check client.stops_on_sigterm stop_client
+check client.restores_routes bash -c "[[ \$(ip netns exec $NS_C ip route show | wc -l) -eq $ROUTES_BEFORE ]]"
+check client.removes_interface expect_fail ns "$NS_C" ip link show roommate0
+check client.restores_dns bash -c "[[ \"\$(ip netns exec $NS_C cat /etc/resolv.conf | sha256sum)\" == \"$RESOLV_BEFORE\" ]]"
+check dns.no_selected_name_at_original_resolver_overall no_selected_leak
+
+EXTRA_CLIENT_TOML="$EXTRA_CLIENT_TOML
+dns = \"keep\""
+start_client
+check keep.tunnel_up wait_for 100 tunnel_up
+check keep.resolver_untouched bash -c "[[ \"\$(ip netns exec $NS_C cat /etc/resolv.conf | sha256sum)\" == \"$RESOLV_BEFORE\" ]]"
+check keep.server_refuses_unselected_name bash -c "[[ \$(ip netns exec $NS_C python3 $HERE/helpers.py resolve site.test $GATEWAY) == rcode=5 ]]"
+check keep.server_maps_selected_name bash -c "in_fake_range() { python3 -c \"import ipaddress,sys; sys.exit(0 if ipaddress.ip_address('\$1') in ipaddress.ip_network('$FAKE_RANGE') else 1)\"; }; in_fake_range \$(ip netns exec $NS_C python3 $HERE/helpers.py resolve name.test $GATEWAY)"
+check keep.stops stop_client
+
+EXTRA_CLIENT_TOML='routing = "listed"'
+kill -HUP "$(cat "$STATE_DIR/roommated.pid")"
+start_client
+check default.tunnel_up wait_for 100 tunnel_up
+check default.selects_marked_services_only routes_wait "203.0.113.10/31 203.0.113.128/27 203.0.113.13 203.0.113.224/27 "
+check default.stops stop_client

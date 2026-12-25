@@ -1,0 +1,4 @@
+module RoommateManager {
+  header "manager.h"
+  export *
+}

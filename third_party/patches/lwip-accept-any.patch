@@ -1,0 +1,47 @@
+diff --git a/src/core/ipv4/ip4.c b/src/core/ipv4/ip4.c
+index e044bff..466e54b 100644
+--- a/src/core/ipv4/ip4.c
++++ b/src/core/ipv4/ip4.c
+@@ -407,6 +407,13 @@ return_noroute:
+ static int
+ ip4_input_accept(struct netif *netif)
+ {
++#ifdef LWIP_ACCEPT_ANY
++  /* vpn: the netif stands in for every destination (TCP flows ended on the client) */
++  if (netif_is_up(netif)) {
++    return 1;
++  }
++#endif
++
+   LWIP_DEBUGF(IP_DEBUG, ("ip_input: iphdr->dest 0x%"X32_F" netif->ip_addr 0x%"X32_F" (0x%"X32_F", 0x%"X32_F", 0x%"X32_F")\n",
+                          ip4_addr_get_u32(ip4_current_dest_addr()), ip4_addr_get_u32(netif_ip4_addr(netif)),
+                          ip4_addr_get_u32(ip4_current_dest_addr()) & ip4_addr_get_u32(netif_ip4_netmask(netif)),
+diff --git a/src/core/tcp_in.c b/src/core/tcp_in.c
+index 1b17e40..efc0718 100644
+--- a/src/core/tcp_in.c
++++ b/src/core/tcp_in.c
+@@ -323,7 +323,12 @@ tcp_input(struct pbuf *p, struct netif *inp)
+         continue;
+       }
+ 
++#ifdef LWIP_ACCEPT_ANY
++      /* vpn: one listener takes connections to any port */
++      if (1) {
++#else
+       if (lpcb->local_port == tcphdr->dest) {
++#endif
+         if (IP_IS_ANY_TYPE_VAL(lpcb->local_ip)) {
+           /* found an ANY TYPE (IPv4/IPv6) match */
+ #if SO_REUSE
+@@ -675,7 +680,11 @@ tcp_listen_input(struct tcp_pcb_listen *pcb)
+     /* Set up the new PCB. */
+     ip_addr_copy(npcb->local_ip, *ip_current_dest_addr());
+     ip_addr_copy(npcb->remote_ip, *ip_current_src_addr());
++#ifdef LWIP_ACCEPT_ANY
++    npcb->local_port = tcphdr->dest;
++#else
+     npcb->local_port = pcb->local_port;
++#endif
+     npcb->remote_port = tcphdr->src;
+     npcb->state = SYN_RCVD;
+     npcb->rcv_nxt = seqno + 1;

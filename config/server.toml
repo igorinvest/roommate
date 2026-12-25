@@ -1,0 +1,56 @@
+# Roommate VPN server configuration. See docs/server.md.
+# `roommated setup` made this file, with keys of its own; nothing changes it but you and
+# `roommated config`. After a change: roommated restart
+# Each way in has its own section and is used only with enabled = true.
+
+# The private network inside the VPN, shared by every way in below. This is not a
+# way to connect: REALITY, WebSocket and QUIC are. Each client gets an address from
+# pool and uses dns to look up names while connected.
+[tunnel]
+pool = "10.66.0.0/24"
+dns = ["1.1.1.1"]
+
+# Ways in: how clients reach this server. Turn on at least one.
+
+# REALITY: the server answers as another website (the cover). Needs no domain or
+# certificate of your own; the usual choice.
+[reality]
+enabled = false
+listen = "0.0.0.0:443"
+# The website: target = "www.example.com:443". server_names is needed only when target is an address, not a name.
+# Check the cover first: roommated --reality-check HOST
+target = ""
+server_names = []
+private_key = ""
+short_ids = []
+
+# WebSocket: without REALITY, as an ordinary HTTPS connection. Its certificate,
+# which QUIC uses too, is
+# "web-server": your web server in front has it and passes the path on to listen;
+# "roommate": Roommate makes one and takes clients itself on address. Links carry
+#   its fingerprint, so no domain is needed; or
+# "files": the same with your own cert and key.
+[websocket]
+enabled = true
+certificate = "roommate"
+listen = "unix:/run/roommated/ws.sock"
+address = "0.0.0.0:443"
+path = "/tunnel"
+domain = ""
+cert = ""
+key = ""
+
+# QUIC (HTTP/3) on UDP, for WebSocket clients. Behind a web server, Roommate finds
+# the website's certificate and keeps a copy up to date.
+[quic]
+enabled = true
+listen = "0.0.0.0:443"
+
+# Which traffic goes through the VPN: "listed" (only the services in catalog.toml)
+# or "full" (everything).
+[routing]
+mode = "listed"
+
+[log]
+level = "info"
+# All settings: roommated config keys

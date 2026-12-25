@@ -1,0 +1,8 @@
+add_executable(roommate main.cpp)
+target_link_libraries(roommate PRIVATE roommate_app_common roommate::client roommate_toml roommate::options)
+if(TARGET roommate::platform_linux_client)
+  target_link_libraries(roommate PRIVATE roommate::platform_linux_client)
+elseif(TARGET roommate::platform_macos)
+  target_link_libraries(roommate PRIVATE roommate::platform_macos)
+endif()
+install(TARGETS roommate RUNTIME DESTINATION bin COMPONENT client)

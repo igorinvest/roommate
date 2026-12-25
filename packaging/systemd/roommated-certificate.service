@@ -1,0 +1,9 @@
+[Unit]
+Description=Roommate VPN server: take the website's renewed certificate for QUIC
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/roommated certificate
+PrivateTmp=yes
+UMask=0077

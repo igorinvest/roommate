@@ -1,0 +1,10 @@
+#pragma once
+
+namespace roommated {
+
+// The files `roommated setup` starts with (config/ in the source).
+inline constexpr const char* server_template = R"tpl(@ROOMMATE_SERVER_TEMPLATE@)tpl";
+inline constexpr const char* catalog_template = R"tpl(@ROOMMATE_CATALOG_TEMPLATE@)tpl";
+inline constexpr const char* users_template = R"tpl(@ROOMMATE_USERS_TEMPLATE@)tpl";
+
+}

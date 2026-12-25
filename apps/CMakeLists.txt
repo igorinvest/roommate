@@ -1,0 +1,7 @@
+add_subdirectory(common)
+if(ROOMMATE_BUILD_SERVER)
+  add_subdirectory(roommated)
+endif()
+if(ROOMMATE_BUILD_CLI AND ROOMMATE_BUILD_CLIENT AND (TARGET roommate::platform_linux_client OR TARGET roommate::platform_macos))
+  add_subdirectory(roommate)
+endif()

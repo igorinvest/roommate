@@ -1,0 +1,46 @@
+[submodule "third_party/boringssl"]
+	path = third_party/boringssl
+	url = https://github.com/google/boringssl
+	shallow = true
+[submodule "third_party/libuv"]
+	path = third_party/libuv
+	url = https://github.com/libuv/libuv
+	shallow = true
+[submodule "third_party/ngtcp2"]
+	path = third_party/ngtcp2
+	url = https://github.com/ngtcp2/ngtcp2
+	shallow = true
+[submodule "third_party/nghttp3"]
+	path = third_party/nghttp3
+	url = https://github.com/ngtcp2/nghttp3
+	shallow = true
+[submodule "third_party/glaze"]
+	path = third_party/glaze
+	url = https://github.com/stephenberry/glaze
+	shallow = true
+[submodule "third_party/googletest"]
+	path = third_party/googletest
+	url = https://github.com/google/googletest
+	shallow = true
+[submodule "third_party/tomlplusplus"]
+	path = third_party/tomlplusplus
+	url = https://github.com/marzer/tomlplusplus
+	shallow = true
+[submodule "third_party/uWebSockets"]
+	path = third_party/uWebSockets
+	url = https://github.com/uNetworking/uWebSockets
+	shallow = true
+[submodule "third_party/brotli"]
+	path = third_party/brotli
+	url = https://github.com/google/brotli
+[submodule "third_party/nghttp2"]
+	path = third_party/nghttp2
+	url = https://github.com/nghttp2/nghttp2
+	shallow = true
+[submodule "third_party/lwip"]
+	path = third_party/lwip
+	url = https://github.com/lwip-tcpip/lwip
+	shallow = true
+[submodule "third_party/libssh2"]
+	path = third_party/libssh2
+	url = https://github.com/libssh2/libssh2.git

@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+if [ "$1" = "remove" ] && [ -d /run/systemd/system ]; then
+  systemctl stop roommated-catalog.timer roommated-catalog.service roommated-certificate.timer roommated-certificate.service >/dev/null 2>&1 || true
+  systemctl disable roommated-catalog.timer roommated-certificate.timer >/dev/null 2>&1 || true
+  systemctl stop roommated.service >/dev/null 2>&1 || true
+  systemctl disable roommated.service >/dev/null 2>&1 || true
+fi

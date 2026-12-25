@@ -1,0 +1,25 @@
+# Roommate VPN: services that clients can send through the VPN. See docs/server.md.
+#
+# Each service is matched by its domain names. The server resolves them live, so
+# address changes need no updates here.
+#
+# Optional, for apps that connect to addresses directly (calls, fallbacks):
+#   asn = [N]          address ranges announced by network N, from the RIPE registry
+#   ranges_url = "..." a list of ranges published by the service itself
+# These are refreshed daily by `roommated catalog refresh`.
+#
+# Manual rules, always applied:
+#   domains = [...]    and    prefixes = ["203.0.113.0/24", ...]
+#
+# default = false      listed, but clients only use it if they ask for it
+#
+# After a change: roommated reload
+
+version = "1"
+
+# No services yet, so nothing goes through the VPN. Add some, for example:
+#
+#   [[service]]
+#   id = "intranet"
+#   name = "Intranet"
+#   domains = ["intranet.example"]
