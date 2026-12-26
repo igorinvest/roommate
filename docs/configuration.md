@@ -103,7 +103,7 @@ A section that is off may hold unfinished values; they are checked only when it 
 
 In `listed` mode, clients send only the services in the **catalog** through the VPN. Everything else goes directly, as without a VPN. The catalog is `/etc/roommate/catalog.toml`.
 
-A new server's catalog has two example sites, unless whoever built it [chose another list or none](release.md#1-choose-the-services). Edit the file to add your own, or to change or remove these. Services are on for every client, except those marked `default = false`, which a client uses only if it chooses them. Package upgrades keep your changes. With no services in it, nothing goes through the VPN, and `roommated status` warns about it.
+A new server's catalog has two example sites, unless whoever built it [chose another list or none](release.md#1-choose-the-services). Add your own in the app (**Services**, then **Add Site or App**) or with [`roommated catalog add`](#add-a-service); edit the file to change or remove services. Services are on for every client, except those marked `default = false`, which a client uses only if it chooses them. Package upgrades keep your changes. With no services in it, nothing goes through the VPN, and `roommated status` warns about it.
 
 To send all traffic through the VPN instead, set:
 
@@ -111,6 +111,16 @@ To send all traffic through the VPN instead, set:
 [routing]
 mode = "full"
 ```
+
+### Add a service
+
+```sh
+sudo roommated catalog add "Chat app" chat.example cdn.chat.example AS64500 203.0.113.0/24
+```
+
+The first word is the name; the rest are the sites, IPv4 addresses or ranges, and network numbers it uses. A link such as `https://www.chat.example/login` counts as its site, without `www.`. The service goes to the end of the catalog, and connected clients get it at once. Clients get the whole catalog in one message, so with QUIC on it cannot grow beyond about 60 KB; `catalog add` refuses a service that would make it longer. After adding a network number, [download its ranges](#automatic-range-updates).
+
+In the app you can also search for a service by name or site, and it fills in the sites. The search uses the lists of [domain-list-community](https://github.com/v2fly/domain-list-community): the app downloads all of them from GitHub at the first search and looks through them on your device. Check the sites before you add them. Very large lists are left out.
 
 ### Catalog format
 

@@ -7,10 +7,10 @@
 #include <string>
 #include <vector>
 
+#include "commands/status.hpp"
+#include "commands/users_cli.hpp"
 #include "fs.hpp"
-#include "status.hpp"
-#include "usage.hpp"
-#include "users_cli.hpp"
+#include "service/usage.hpp"
 
 using namespace roommated;
 using roommate::server::UserTraffic;

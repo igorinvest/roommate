@@ -1,0 +1,282 @@
+#include "commands/catalog_edit.hpp"
+
+#include <algorithm>
+#include <charconv>
+#include <cstdio>
+#include <optional>
+
+#include "commands/json_out.hpp"
+#include "config/edit_lock.hpp"
+#include "config/ranges.hpp"
+#include "config/toml_edit.hpp"
+#include "core/base/net.hpp"
+#include "core/base/text.hpp"
+#include "core/wire/capsule.hpp"
+#include "core/wire/proto.hpp"
+#include "exit_codes.hpp"
+#include "fs.hpp"
+#include "server/policy/catalog_index.hpp"
+#include "service/control.hpp"
+
+namespace roommated {
+
+namespace {
+
+using roommate::core::ascii_lower;
+using roommate::core::Ipv4;
+using roommate::core::Ipv4Prefix;
+
+constexpr std::size_t max_name = 100;
+// The server skips wider ranges (CatalogIndex::build).
+constexpr std::uint8_t widest = 16;
+// Some room is left for the ranges of network numbers, which are downloaded later.
+constexpr std::size_t max_client_size = roommate::core::capsule::max_capsule_value - 5 * 1024;
+constexpr const char* empty_catalog =
+    "# Services that clients can send through the VPN. See docs/server.md.\n\nversion = \"1\"\n";
+
+bool digit(char c) { return c >= '0' && c <= '9'; }
+
+template <typename T>
+void add_once(std::vector<T>& to, T value) {
+  if (std::find(to.begin(), to.end(), value) == to.end()) {
+    to.push_back(std::move(value));
+  }
+}
+
+// "AS64500"
+std::optional<std::uint32_t> network_number(std::string_view lower) {
+  if (!lower.starts_with("as")) {
+    return std::nullopt;
+  }
+  lower.remove_prefix(2);
+  std::uint32_t n = 0;
+  const auto [end, ec] = std::from_chars(lower.data(), lower.data() + lower.size(), n);
+  if (ec != std::errc() || end != lower.data() + lower.size() || n == 0) {
+    return std::nullopt;
+  }
+  return n;
+}
+
+// The site a name or a pasted link is about, or empty.
+std::string site_of(std::string_view s) {
+  if (const auto scheme = s.find("://"); scheme != std::string_view::npos) {
+    s.remove_prefix(scheme + 3);
+  }
+  s = s.substr(0, s.find_first_of("/?#"));
+  if (const auto colon = s.find(':'); colon != std::string_view::npos) {
+    if (!roommate::core::parse_port(s.substr(colon + 1))) {
+      return {};
+    }
+    s = s.substr(0, colon);
+  }
+  if (s.starts_with("*.")) {
+    s.remove_prefix(2);
+  }
+  auto host = roommate::core::normalize_domain(s);
+  // Subdomains are included, so the name without www. covers both.
+  if (host.starts_with("www.") && roommate::core::valid_host_name(host.substr(4))) {
+    host.erase(0, 4);
+  }
+  // A last label of digits is a mistyped address, not a name.
+  const auto last = std::string_view(host).substr(host.rfind('.') + 1);
+  if (!roommate::core::valid_host_name(host) || std::all_of(last.begin(), last.end(), digit)) {
+    return {};
+  }
+  return host;
+}
+
+std::optional<std::string> add_address(CatalogFile::Service& to, std::string_view word) {
+  const auto lower = ascii_lower(word);
+  if (const auto n = network_number(lower)) {
+    add_once(to.asns, *n);
+    return std::nullopt;
+  }
+  auto range = Ipv4Prefix::parse(lower);
+  if (const auto one = Ipv4::parse(lower)) {
+    range = Ipv4Prefix{*one, 32};
+  }
+  if (range) {
+    if (range->len < widest) {
+      return std::string(word) + " is too wide: use ranges of /16 or smaller";
+    }
+    add_once(to.prefixes, Ipv4Prefix{range->network(), range->len});
+    return std::nullopt;
+  }
+  auto site = site_of(lower);
+  if (site.empty()) {
+    return "\"" + std::string(word) +
+           "\" is not a site (example.com), an IPv4 address or range (203.0.113.0/24) or a network number (AS64500)";
+  }
+  add_once(to.domains, std::move(site));
+  return std::nullopt;
+}
+
+// Short, for clients and for ranges.toml: from the name, else from the first site.
+std::string id_from(const CatalogFile::Service& svc, const CatalogFile& catalog) {
+  const auto plain = [](std::string_view s) {
+    std::string out;
+    for (const char c : ascii_lower(s)) {
+      if (digit(c) || (c >= 'a' && c <= 'z')) {
+        out += c;
+      } else if (!out.empty() && out.back() != '-') {
+        out += '-';
+      }
+    }
+    while (!out.empty() && out.back() == '-') {
+      out.pop_back();
+    }
+    return out;
+  };
+  auto base = plain(svc.name);
+  if (base.empty() && !svc.domains.empty()) {
+    base = plain(svc.domains.front());
+  }
+  if (base.empty()) {
+    base = "service";
+  }
+  auto id = base;
+  for (int n = 2; std::any_of(catalog.services.begin(), catalog.services.end(),
+                              [&](const CatalogFile::Service& s) { return s.id == id; });
+       ++n) {
+    id = base + "-" + std::to_string(n);
+  }
+  return id;
+}
+
+std::string render(const CatalogFile::Service& svc) {
+  std::string out = "\n[[service]]\nid = " + toml_str(svc.id) + "\nname = " + toml_str(svc.name) + "\n";
+  if (!svc.domains.empty()) {
+    out += "domains = " + toml_strs(svc.domains) + "\n";
+  }
+  if (!svc.asns.empty()) {
+    std::string list;
+    for (const auto n : svc.asns) {
+      list += (list.empty() ? "" : ", ") + std::to_string(n);
+    }
+    out += "asn = [" + list + "]\n";
+  }
+  if (!svc.prefixes.empty()) {
+    std::vector<std::string> list;
+    for (const auto& p : svc.prefixes) {
+      list.push_back(p.str());
+    }
+    out += "prefixes = " + toml_strs(list) + "\n";
+  }
+  return out;
+}
+
+}
+
+std::expected<CatalogAddition, std::string> add_service(std::string_view text, const std::filesystem::path& path,
+                                                        std::string_view name, std::string_view addresses) {
+  const auto catalog = parse_catalog(text, path);
+  if (!catalog) {
+    return std::unexpected(catalog.error().text());
+  }
+  CatalogFile::Service svc;
+  svc.name = std::string(roommate::core::trim(name));
+  if (svc.name.empty() || svc.name.size() > max_name ||
+      std::any_of(svc.name.begin(), svc.name.end(), [](unsigned char c) { return c < 0x20 || c == 0x7f; })) {
+    return std::unexpected("the name must be one line of 1-" + std::to_string(max_name) + " bytes");
+  }
+  for (const auto& s : catalog->services) {
+    if (ascii_lower(s.name) == ascii_lower(svc.name)) {
+      return std::unexpected(s.name + " is already in the list");
+    }
+  }
+  constexpr std::string_view separators = ", ;\t\r\n";
+  for (auto at = addresses.find_first_not_of(separators); at != std::string_view::npos;) {
+    const auto end = addresses.find_first_of(separators, at);
+    if (auto problem = add_address(svc, addresses.substr(at, end - at))) {
+      return std::unexpected(std::move(*problem));
+    }
+    at = addresses.find_first_not_of(separators, end);
+  }
+  if (svc.domains.empty() && svc.asns.empty() && svc.prefixes.empty()) {
+    return std::unexpected("give at least one site or address");
+  }
+  svc.id = id_from(svc, *catalog);
+  std::string out(text);
+  if (!out.empty() && out.back() != '\n') {
+    out += '\n';
+  }
+  out += render(svc);
+  // Whatever was typed, the server must be able to read the file back.
+  if (const auto after = parse_catalog(out, path); !after) {
+    return std::unexpected("cannot add it: " + after.error().text());
+  } else if (after->services.size() != catalog->services.size() + 1) {
+    return std::unexpected("cannot add to " + path.string() + ": its services are not written as [[service]]");
+  }
+  return CatalogAddition{std::move(out), std::move(svc)};
+}
+
+// How long the message with the catalog is.
+static std::size_t client_size(CatalogFile file, const RangesFile& ranges) {
+  merge_ranges(file, ranges);
+  roommate::server::Catalog catalog;
+  catalog.version = file.version;
+  catalog.services.assign(file.services.begin(), file.services.end());
+  return roommate::core::proto::encode(roommate::server::CatalogIndex::build(&catalog, nullptr).wire()).size();
+}
+
+int catalog_add_command(const std::filesystem::path& config_path, std::string_view name, std::string_view addresses,
+                        bool as_json) {
+  const auto fail = [&](const std::string& message, int code) {
+    if (as_json) {
+      return json::fail("", message, code);
+    }
+    std::fprintf(stderr, "error: %s\n", message.c_str());
+    return code;
+  };
+  const auto lock = lock_edits(config_path);
+  if (!lock) {
+    return fail(lock.error(), roommate::app::exit_runtime);
+  }
+  const auto cfg = load_sources_config(config_path);
+  if (!cfg) {
+    return fail(cfg.error().text(), roommate::app::exit_config);
+  }
+  std::string text = empty_catalog;
+  if (std::error_code ec; std::filesystem::exists(cfg->catalog, ec) || ec) {
+    auto now = roommate::app::read_file(cfg->catalog);
+    if (!now) {
+      return fail("cannot read " + cfg->catalog.string(), roommate::app::exit_runtime);
+    }
+    text = std::move(*now);
+  }
+  const auto added = add_service(text, cfg->catalog, name, addresses);
+  if (!added) {
+    return fail(added.error(), roommate::app::exit_config);
+  }
+  // Clients get the whole catalog in one message, and close a QUIC connection that brings a longer one.
+  if (const auto full = load_config(config_path); full && full->server.quic) {
+    const auto size =
+        client_size(*parse_catalog(added->text, cfg->catalog), load_ranges(cfg->ranges).value_or(RangesFile{}));
+    if (size > max_client_size) {
+      return fail("with " + added->service.name + " the list of services would be too long for clients (" +
+                      std::to_string(size / 1024) + " KB, at most " + std::to_string(max_client_size / 1024) +
+                      "): add fewer sites, or remove services from " + cfg->catalog.string(),
+                  roommate::app::exit_config);
+    }
+  }
+  if (!roommate::app::write_file_like(cfg->catalog, added->text, 0644)) {
+    return fail("cannot write " + cfg->catalog.string(), roommate::app::exit_runtime);
+  }
+  const auto applied = apply_change(cfg->control, "catalog");
+  const auto& svc = added->service;
+  if (as_json) {
+    json::print(roommate::admin::ServiceAddedDoc{
+        {svc.id, svc.name, svc.selected, svc.domains, svc.prefixes.size(), !svc.asns.empty(), 0, 0},
+        json::applied_doc(applied)});
+  } else {
+    std::fprintf(stderr, "%s added as %s; %s\n", svc.name.c_str(), svc.id.c_str(), applied.text.c_str());
+    if (!svc.asns.empty()) {
+      std::fprintf(stderr,
+                   "Its address ranges come with the next daily download; to get them now: "
+                   "roommated catalog refresh\n");
+    }
+  }
+  return applied.ok ? roommate::app::exit_ok : roommate::app::exit_runtime;
+}
+
+}

@@ -4,8 +4,8 @@
 #include <openssl/pem.h>
 #include <openssl/x509v3.h>
 
-#include "certificate.hpp"
-#include "web_server.hpp"
+#include "machine/certificate.hpp"
+#include "machine/web_server.hpp"
 
 using namespace roommated;
 

@@ -4,14 +4,14 @@
 
 #include <filesystem>
 
-#include "certificate.hpp"
 #include "client/profile/profile.hpp"
-#include "config.hpp"
+#include "commands/users_cli.hpp"
+#include "config/config.hpp"
+#include "config/toml_edit.hpp"
 #include "core/base/pin.hpp"
 #include "fs.hpp"
+#include "machine/certificate.hpp"
 #include "templates.hpp"
-#include "toml_edit.hpp"
-#include "users_cli.hpp"
 
 using namespace roommated;
 

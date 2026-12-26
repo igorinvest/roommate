@@ -7,6 +7,11 @@
 
 namespace roommate::manager {
 
+// Set when a change was saved but the running server did not take it.
+inline std::string warning(const admin::AppliedDoc& a) {
+  return a.ok() ? std::string() : "Saved, but the running server did not take it yet: " + a.text;
+}
+
 // Requests by name. `Topic` is the class that answers them.
 template <typename Topic>
 using ServerHandlers = std::map<std::string, void (Topic::*)(const AppRequest&, const ServerRecord&), std::less<>>;

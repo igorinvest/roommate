@@ -9,7 +9,7 @@
 #include <filesystem>
 #include <string>
 
-#include "control.hpp"
+#include "service/control.hpp"
 
 using namespace roommated;
 

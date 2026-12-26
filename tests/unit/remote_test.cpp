@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-#include "remote.hpp"
+#include "commands/remote.hpp"
 
 using namespace roommated;
 using Words = std::vector<std::string>;

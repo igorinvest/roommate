@@ -21,7 +21,7 @@ Every `roommated` command ends with one of these exit codes:
 {"error":{"key":"tunnel.mtu","message":"expected a number from 576 to 9000","file":"/etc/roommate/server.toml"}}
 ```
 
-where `key` is the setting the error is about, or empty. Commands that change users or ranges add `"applied":{"state":…,"closed":N,"text":…}`, with `state` one of `applied`, `not_running` (the server takes it when it starts), `by_hand` (no control socket), `refused` or `unreachable`; with the last two the change is saved and the exit code is 4.
+where `key` is the setting the error is about, or empty. Commands that change users, services or ranges add `"applied":{"state":…,"closed":N,"text":…}`, with `state` one of `applied`, `not_running` (the server takes it when it starts), `by_hand` (no control socket), `refused` or `unreachable`; with the last two the change is saved and the exit code is 4.
 
 ## A key that runs only `roommated`
 

@@ -107,7 +107,7 @@ struct ListedSettingDoc {
   std::string fallback;
   bool set = false;
   std::optional<ConfigValue> value;
-  // How to show it (see apps/roommated/config_text.cpp).
+  // How to show it (see apps/roommated/config/config_text.cpp).
   std::string label;
   std::string pane;
   std::string explain;
@@ -145,6 +145,8 @@ struct WebsiteDoc {
   std::string caddy;
   // WebSocket's own port, when it takes clients itself; else 0.
   std::uint16_t websocket_port = 0;
+  // A free port for one more way in, such as WebSocket beside REALITY; 0 when none of the usual ones is.
+  std::uint16_t free_port = 0;
 };
 
 struct SettingListDoc {
@@ -153,7 +155,7 @@ struct SettingListDoc {
   std::optional<WebsiteDoc> website;          // when the configuration is valid
 };
 
-// catalog list / refresh
+// catalog list / add / refresh
 struct ServiceDoc {
   std::string id;
   std::string name;
@@ -170,6 +172,11 @@ struct ServiceDoc {
 struct CatalogDoc {
   std::string version;
   std::vector<ServiceDoc> services;
+};
+
+struct ServiceAddedDoc {
+  ServiceDoc service;
+  AppliedDoc applied;
 };
 
 struct RefreshedDoc {

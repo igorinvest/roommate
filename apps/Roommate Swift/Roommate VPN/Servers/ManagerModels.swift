@@ -174,6 +174,8 @@ struct ServerWebsite: Decodable, Equatable {
     var caddy: String
     /// WebSocket's own port, when it takes clients itself; else 0.
     var websocket_port: Int
+    /// A free port for one more way in; 0 when none of the usual ones is.
+    var free_port: Int
 }
 
 struct ServerCertificate: Decodable {
@@ -212,6 +214,12 @@ struct Catalog: Decodable {
         var updated: Int64
     }
     var services: [Service]
+}
+
+struct ServiceAdded: Decodable {
+    var service: Catalog.Service
+    /// Set when it was saved but the running server did not take it yet.
+    var warning: String
 }
 
 struct CatalogRefresh: Decodable {

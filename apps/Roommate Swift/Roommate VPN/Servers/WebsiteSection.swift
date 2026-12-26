@@ -28,12 +28,12 @@ struct WebsiteSection: View {
         var main = "443"
         /// Besides another website: WebSocket and QUIC, on a port of their own.
         var direct = true
-        var directPort = "8443"
+        var directPort = ""
         var domain = ""
         var cover = ""
         var place = Place.front
         /// Roommate's port when your web server keeps 443.
-        var listen = "8443"
+        var listen = ""
         var port = "9443"
         /// The hidden path on your site, besides REALITY.
         var path = false
@@ -209,6 +209,10 @@ struct WebsiteSection: View {
     /// The form for what the server has now.
     private var current: Choice {
         var f = Choice()
+        if now.free_port > 0 {
+            f.directPort = String(now.free_port)
+            f.listen = f.directPort
+        }
         f.kind = now.kind
         if now.kind == "other" { f.cover = now.name } else { f.domain = now.name }
         if now.kind != "own" { f.main = String(now.listen) }

@@ -13,10 +13,6 @@ namespace {
 
 ErrorOut bad_name() { return {ErrorKind::server, "name", "a user name is " + std::string(admin::user_name_rule)}; }
 
-std::string warning(const admin::AppliedDoc& a) {
-  return a.ok() ? std::string() : "Saved, but the running server did not take it yet: " + a.text;
-}
-
 // Collects the results of several threads.
 class Gather {
 public:

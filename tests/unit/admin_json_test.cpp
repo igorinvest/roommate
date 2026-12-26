@@ -11,14 +11,17 @@
 
 #include <glaze/glaze.hpp>
 
-#include "config.hpp"
-#include "config_text.hpp"
-#include "control.hpp"
-#include "edit_lock.hpp"
+#include "commands/catalog_cli.hpp"
+#include "commands/config_cli.hpp"
+#include "commands/json_out.hpp"
+#include "commands/users_cli.hpp"
+#include "config/config.hpp"
+#include "config/config_text.hpp"
+#include "config/edit_lock.hpp"
+#include "config/ranges.hpp"
+#include "exit_codes.hpp"
 #include "fs.hpp"
-#include "json_out.hpp"
-#include "ranges.hpp"
-#include "users_cli.hpp"
+#include "service/control.hpp"
 
 using namespace roommated;
 
@@ -338,6 +341,44 @@ TEST(AdminJson, CatalogListShowsServicesWithTheirRanges) {
             "\"downloads\":false,\"ranges\":0,\"updated\":0},"
             "{\"id\":\"two\",\"name\":\"Two\",\"default\":false,\"domains\":[\"two.test\"],\"prefixes\":0,"
             "\"downloads\":true,\"ranges\":2,\"updated\":1700000000}]}\n");
+}
+
+TEST(AdminJson, RefusedServiceLeavesTheCatalogAsItWas) {
+  TempDir t;
+  const auto catalog = t.dir / "catalog.toml";
+  const auto cfg = make_server(t, "[routing]\ncatalog = \"" + catalog.string() + "\"\n");
+  // The first one makes the file.
+  auto r = run(catalog_command, cfg, {"add", "One", "one.test", "AS64500", "--json"});
+  EXPECT_NE(r.out.find("{\"service\":{\"id\":\"one\",\"name\":\"One\",\"default\":true,\"domains\":[\"one.test\"],"
+                       "\"prefixes\":0,\"downloads\":true,\"ranges\":0,\"updated\":0},\"applied\":{"),
+            std::string::npos)
+      << r.out;
+  const auto before = roommate::app::read_file(catalog);
+  ASSERT_TRUE(before);
+  r = run(catalog_command, cfg, {"add", "Two", "two.test", "nonsense", "--json"});
+  EXPECT_EQ(r.code, roommate::app::exit_config);
+  EXPECT_TRUE(r.out.starts_with("{\"error\":")) << r.out;
+  EXPECT_EQ(roommate::app::read_file(catalog), before);
+}
+
+TEST(AdminJson, CatalogTooLongForQuicIsRefused) {
+  std::string sites;
+  for (int i = 0; i < 4000; ++i) {
+    sites += "site-number-" + std::to_string(i) + ".test ";
+  }
+  for (const bool quic : {true, false}) {
+    TempDir t;
+    const auto catalog = t.dir / "catalog.toml";
+    const auto cfg = make_server(t, "[routing]\ncatalog = \"" + catalog.string() + "\"\n" +
+                                        (quic ? "[websocket]\nenabled = true\ncertificate = \"roommate\"\n"
+                                                "address = \"192.0.2.1:8443\"\npath = \"/tunnel\"\n"
+                                                "[quic]\nenabled = true\nlisten = \"192.0.2.1:8443\"\n"
+                                              : ""));
+    ASSERT_TRUE(load_config(cfg)) << load_config(cfg).error().text();
+    const auto r = run(catalog_command, cfg, {"add", "Big", sites, "--json"});
+    EXPECT_EQ(r.out.find("too long for clients") != std::string::npos, quic) << r.out.substr(0, 300);
+    EXPECT_EQ(std::filesystem::exists(catalog), !quic);
+  }
 }
 
 TEST(AdminJson, AppliedSaysWhatHappened) {

@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "toml_edit.hpp"
+#include "config/toml_edit.hpp"
 
 using namespace roommated;
 

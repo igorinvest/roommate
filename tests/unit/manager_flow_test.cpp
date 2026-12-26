@@ -387,6 +387,28 @@ TEST_F(ManagerFlow, SeveralSettingsAreSavedTogether) {
   EXPECT_NE(r.find("\"key\":\"reality.target\""), std::string::npos) << r;
 }
 
+TEST_F(ManagerFlow, AddedServiceSaysWhenTheServerDidNotTakeIt) {
+  auto s = server("c");
+  s->answer = [base = s->answer](const std::string& cmd, std::string_view in) -> Output {
+    if (cmd == "roommated catalog add 'Chat app' 'chat.test, AS64500' --json") {
+      return Output{
+          4,
+          R"({"service":{"id":"chat-app","name":"Chat app","default":true,"domains":["chat.test"],"prefixes":0,"downloads":true,"ranges":0,"updated":0},"applied":{"state":"unreachable","closed":0,"text":"no answer"}})",
+          ""};
+    }
+    if (cmd == "roommated catalog add Bad nonsense --json") {
+      return Output{2, R"({"error":{"key":"","message":"not a site","file":""}})", ""};
+    }
+    return base(cmd, in);
+  };
+  const auto id = add_and_trust("c");
+  auto r = call(R"({"do":"catalog.add","server":")" + id + R"(","name":"Chat app","value":"chat.test, AS64500"})");
+  EXPECT_NE(r.find("\"id\":\"chat-app\""), std::string::npos) << r;
+  EXPECT_NE(r.find("no answer\"}"), std::string::npos) << r;
+  r = call(R"({"do":"catalog.add","server":")" + id + R"(","name":"Bad","value":"nonsense"})");
+  EXPECT_NE(r.find("\"message\":\"not a site\""), std::string::npos) << r;
+}
+
 TEST_F(ManagerFlow, AccessListsDeviceKeysAndRemovesOne) {
   auto s = server("f");
   std::string keys =

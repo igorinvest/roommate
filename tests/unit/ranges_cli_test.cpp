@@ -4,7 +4,8 @@
 
 #include <filesystem>
 
-#include "ranges.hpp"
+#include "commands/catalog_edit.hpp"
+#include "config/ranges.hpp"
 
 using namespace roommated;
 using roommate::core::Ipv4Prefix;
@@ -82,4 +83,41 @@ TEST(RangesRefresh, SavedRangesLoadBack) {
   EXPECT_EQ(strs(back->at("video").prefixes), strs(in["video"].prefixes));
   EXPECT_TRUE(back->at("chat").prefixes.empty());
   std::filesystem::remove_all(dir);
+}
+
+TEST(CatalogAdd, KeepsTheFileAndSortsWhatWasTyped) {
+  const std::string before = "# mine\nversion = \"1\"\n[[service]]\nid = \"chat\"\nname = \"Other\"  # note";
+  const auto r = add_service(before, "c.toml", " Chat ",
+                             "https://www.Chat.example/login?x=1, *.cdn.example.\nchat.example:443 AS64500 as64500 "
+                             "203.0.113.9/24 192.0.2.7");
+  ASSERT_TRUE(r) << r.error();
+  EXPECT_TRUE(r->text.starts_with(before + "\n"));
+  const auto back = parse_catalog(r->text, "c.toml");
+  ASSERT_TRUE(back) << back.error().text();
+  ASSERT_EQ(back->services.size(), 2u);
+  const auto& s = back->services[1];
+  EXPECT_EQ(s.id, "chat-2") << "an id in use is not given twice";
+  EXPECT_EQ(s.name, "Chat");
+  EXPECT_EQ(s.domains, (std::vector<std::string>{"chat.example", "cdn.example"}));
+  EXPECT_EQ(s.asns, std::vector<std::uint32_t>{64500});
+  EXPECT_EQ(strs(s.prefixes), (std::vector<std::string>{"203.0.113.0/24", "192.0.2.7/32"}));
+}
+
+TEST(CatalogAdd, RefusesWhatWouldNotWork) {
+  const std::string file = "version = \"1\"\n[[service]]\nid = \"chat\"\nname = \"Chat\"\n";
+  const auto refused = [&](std::string_view name, std::string_view addresses, std::string_view text) {
+    return !add_service(text, "c.toml", name, addresses);
+  };
+  for (const auto* bad :
+       {"", " , ", "com", "a b.example", "a.example/x b", "203.0.113.0/33", "300.1.2.3", "10.0.0.0/8", "0.0.0.0/0",
+        "2001:db8::1", "AS0", "AS4294967296", "a_b.example", "a.example\"]", "user@a.example"}) {
+    EXPECT_TRUE(refused("New", bad, file)) << bad;
+  }
+  EXPECT_TRUE(refused("chat", "a.example", file)) << "the same name twice";
+  EXPECT_TRUE(refused(" ", "a.example", file));
+  EXPECT_TRUE(refused("a\nb", "a.example", file));
+  EXPECT_TRUE(refused("\xff", "a.example", file)) << "not UTF-8: the server could not read the file";
+  EXPECT_TRUE(refused("New", "a.example", "version = ")) << "a broken file is not made longer";
+  EXPECT_TRUE(refused("New", "a.example", "version = \"1\"\nservice = []\n"));
+  EXPECT_FALSE(refused("Quote \" and \\", "a.example", file));
 }

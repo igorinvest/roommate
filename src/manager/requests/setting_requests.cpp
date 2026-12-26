@@ -44,9 +44,10 @@ SettingChanged changed_of(const admin::SettingDoc& doc) {
 
 bool SettingRequests::handle(const AppRequest& q, const ServerRecord& r) {
   static const ServerHandlers<SettingRequests> handlers{
-      {"settings.list", &SettingRequests::list},   {"settings.set", &SettingRequests::set},
-      {"settings.unset", &SettingRequests::unset}, {"settings.certificate", &SettingRequests::import_certificate},
-      {"catalog.list", &SettingRequests::catalog}, {"catalog.refresh", &SettingRequests::refresh_catalog},
+      {"settings.list", &SettingRequests::list},      {"settings.set", &SettingRequests::set},
+      {"settings.unset", &SettingRequests::unset},    {"settings.certificate", &SettingRequests::import_certificate},
+      {"catalog.list", &SettingRequests::catalog},    {"catalog.refresh", &SettingRequests::refresh_catalog},
+      {"catalog.add", &SettingRequests::add_service},
   };
   return dispatch(*this, handlers, q, r);
 }
@@ -75,6 +76,16 @@ void SettingRequests::change(const AppRequest& q, const ServerRecord& r, const C
 
 void SettingRequests::catalog(const AppRequest& q, const ServerRecord& r) {
   core_.answers().reply(q.id, core_.with<admin::CatalogDoc>(r, [](Roommated& rm) { return rm.catalog(); }));
+}
+
+void SettingRequests::add_service(const AppRequest& q, const ServerRecord& r) {
+  const auto out = core_.with<admin::ServiceAddedDoc>(
+      r, [&](Roommated& rm) { return rm.add_service(q.name.value_or(""), q.value); });
+  if (!out) {
+    return core_.answers().error(q.id, error_out(out.error()));
+  }
+  core_.answers().reply(q.id, ServiceAdded{out->service, warning(out->applied)});
+  core_.refresh(r);
 }
 
 void SettingRequests::refresh_catalog(const AppRequest& q, const ServerRecord& r) {

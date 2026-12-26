@@ -98,7 +98,7 @@ The server checks every packet and stream against the services the client chose,
 | DNS, client | `src/client/dns` |
 | DNS and placeholder addresses, server | `src/server/dns` |
 | Which destinations are allowed | `src/server/policy/access_rules.cpp`, `src/server/policy/destination.cpp` |
-| Daily download of address ranges | `apps/roommated/ranges.cpp` |
+| Daily download of address ranges | `apps/roommated/commands/catalog_cli.cpp` |
 
 ## Inside the server
 
@@ -114,15 +114,16 @@ One thread runs an event loop ([libuv](https://libuv.org)) and owns all sessions
 | `Routing`, `AccessRules` | What clients send through the VPN; what they may reach | `policy` |
 | `DnsProxy` | Answers DNS in listed mode | `dns` |
 
-`roommated` is also the command that manages the server. A command such as `roommated user add` changes a file under a lock and then tells the running server through a local socket to read it again (`control.cpp`). Other clients stay connected. Changes to `server.toml` need a restart.
+`roommated` is also the command that manages the server. A command such as `roommated user add` changes a file under a lock and then tells the running server through a local socket to read it again (`service/control.cpp`). Other clients stay connected. Changes to `server.toml` need a restart.
 
-| Files in `apps/roommated` | What they do |
+| Folder in `apps/roommated` | What it does |
 |---|---|
-| `config.cpp`, `config_files.cpp`, `config_cli.cpp` | Read `server.toml`; read the users and the catalog; the `config` command |
-| `setup.cpp` | Makes the files that are missing on a new server, and changes nothing else |
-| `certificate.cpp`, `web_server.cpp` | The certificates; finding the website's in nginx, Caddy or Let's Encrypt |
-| `users_cli.cpp`, `status.cpp`, `selftest.cpp`, `ranges.cpp` | The commands of the same names |
-| `remote.cpp` | What an SSH key limited to `roommated` may run |
+| `config` | Reads and edits the files: `server.toml`, the users, the catalog and its downloaded ranges; the lock for edits |
+| `service` | Parts of the running server: the local socket, the log, each user's traffic, who may sign in and where to |
+| `machine` | Looks at the machine: ports in use, certificates, the website in nginx, Caddy or Let's Encrypt |
+| `commands` | One file for each command. `setup.cpp` makes the files that are missing on a new server, and changes nothing else; `remote.cpp` is what an SSH key limited to `roommated` may run |
+
+A folder uses only the ones above it. `main.cpp` starts the server or runs a command.
 
 The network interface is created by the server itself. Firewall rules and address translation come from `packaging/lib/net-setup`, which systemd runs as root before the server starts.
 

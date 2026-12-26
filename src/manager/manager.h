@@ -18,8 +18,9 @@
 //   {"server","name"}, device.connect {"server","name"},
 //   settings.list, settings.set {"server","setting","value"} or {"server","changes":{…}} (several at once),
 //   settings.unset {"server","setting"}, settings.certificate {"server","value"} (certificate and key, PEM;
-//   websocket.certificate = files uses it), catalog.list, catalog.refresh, access.list, access.remove
-//   {"server","fingerprint"}.
+//   websocket.certificate = files uses it), catalog.list, catalog.refresh,
+//   catalog.add {"server","name","value"} (value: sites, IPv4 ranges and network numbers, as typed),
+//   access.list, access.remove {"server","fingerprint"}.
 // Events: {"id":7,"result":{…}} or {"id":7,"error":{"kind":"…","key":"…","message":"…"}};
 //   {"event":"servers","servers":[…]} whenever a server or its state changes.
 //

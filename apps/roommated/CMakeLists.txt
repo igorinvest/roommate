@@ -1,5 +1,8 @@
-add_library(roommated_lib STATIC certificate.cpp config.cpp config_cli.cpp config_files.cpp config_text.cpp log.cpp users_cli.cpp ranges.cpp cover_check.cpp
-            web_server.cpp machine.cpp setup.cpp selftest.cpp toml_edit.cpp control.cpp json_out.cpp edit_lock.cpp usage.cpp status.cpp remote.cpp)
+add_library(roommated_lib STATIC
+            config/config.cpp config/config_files.cpp config/config_text.cpp config/toml_edit.cpp config/edit_lock.cpp config/ranges.cpp
+            service/control.cpp service/usage.cpp service/log.cpp
+            machine/ports.cpp machine/certificate.cpp machine/web_server.cpp machine/cover_check.cpp machine/machine.cpp
+            commands/config_cli.cpp commands/users_cli.cpp commands/catalog_edit.cpp commands/catalog_cli.cpp commands/https_get.cpp commands/status.cpp commands/selftest.cpp commands/setup.cpp commands/remote.cpp commands/json_out.cpp)
 get_filename_component(catalog_file "${ROOMMATE_CATALOG}" ABSOLUTE BASE_DIR ${PROJECT_SOURCE_DIR})
 set(server_file ${PROJECT_SOURCE_DIR}/config/server.toml)
 set(users_file ${PROJECT_SOURCE_DIR}/config/users.toml)

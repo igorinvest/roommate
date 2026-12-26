@@ -5,9 +5,9 @@
 #include <algorithm>
 #include <filesystem>
 
-#include "config.hpp"
+#include "commands/setup.hpp"
+#include "config/config.hpp"
 #include "fs.hpp"
-#include "setup.hpp"
 #include "templates.hpp"
 
 using namespace roommated;
@@ -135,6 +135,19 @@ TEST(Setup, NoneSeveralOrUnsuitableWebsitesAreNotUsed) {
     EXPECT_EQ(cfg->server.websocket->listen.port, 2053);
     EXPECT_EQ(cfg->server.quic->listen.port, 2053);
   }
+}
+
+TEST(Ports, OneInUseIsNeverChosen) {
+  const auto taken = [](std::uint16_t p, bool udp) { return p == 443 || (p == 8443 && udp); };
+  EXPECT_EQ(choose_port(false, taken), 8443);
+  EXPECT_EQ(choose_port(true, taken), 2053);
+  EXPECT_EQ(choose_port(false, [](std::uint16_t, bool) { return true; }), std::nullopt);
+  // What the configuration names counts too, while the service is stopped and the port looks free.
+  Machine m;
+  m.port = 8443;
+  const auto cfg = parse_config(first_config("/etc/roommate/server.toml", m), "/etc/roommate/server.toml");
+  ASSERT_TRUE(cfg) << cfg.error().text();
+  EXPECT_EQ(second_port(*cfg, [](std::uint16_t, bool) { return false; }), 2053);
 }
 
 TEST(Setup, OwnServiceOnThePortIsNotAnotherProgram) {

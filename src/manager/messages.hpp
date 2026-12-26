@@ -200,6 +200,11 @@ struct UserChange {
   std::string warning;
 };
 
+struct ServiceAdded {
+  admin::ServiceDoc service;
+  std::string warning;  // as in UserChange
+};
+
 struct AddResult {
   std::string server;
   std::string server_name;

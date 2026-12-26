@@ -207,6 +207,10 @@ Got<admin::SettingDoc> Roommated::import_certificate(const std::string& pem) {
 
 Got<admin::CatalogDoc> Roommated::catalog() { return json<admin::CatalogDoc>({"catalog", "list", "--json"}); }
 
+Got<admin::ServiceAddedDoc> Roommated::add_service(const std::string& name, const std::string& addresses) {
+  return json<admin::ServiceAddedDoc>({"catalog", "add", name, addresses, "--json"}, {0, 4});
+}
+
 Got<admin::RefreshDoc> Roommated::refresh_catalog() {
   return json<admin::RefreshDoc>({"catalog", "refresh", "--json"}, {0, 4});
 }

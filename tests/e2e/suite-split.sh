@@ -329,6 +329,19 @@ untrusted_refused() {
 }
 check catalog.untrusted_source_refused untrusted_refused
 
+added_reaches_client() {
+  local before
+  before=$(catalog_count)
+  "$ROOMMATED" -c "$STATE_DIR/roommated.toml" catalog add "Added app" https://www.added.test/x 203.0.113.14 || return 1
+  wait_for 50 bash -c "[[ \$(grep -c ':[0-9][0-9] catalog ' $STATE_DIR/roommate.log) -gt $before ]]" || return 1
+  set_services '"added-app"'
+  kill -HUP "$(cat "$STATE_DIR/roommate.pid")"
+  routes_wait "203.0.113.14 " || return 1
+  write_catalog 2  # the checks below count on the services in it
+  "$ROOMMATED" -c "$STATE_DIR/roommated.toml" reload
+}
+check catalog.added_service_reaches_client added_reaches_client
+
 huge_not_routed() {
   set_services '"svc-two", "svc-huge"'
   kill -HUP "$(cat "$STATE_DIR/roommate.pid")"
