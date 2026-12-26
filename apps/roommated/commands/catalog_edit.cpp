@@ -22,6 +22,7 @@
 #include "exit_codes.hpp"
 #include "fs.hpp"
 #include "server/policy/catalog_index.hpp"
+#include "server/policy/destination.hpp"
 #include "service/control.hpp"
 
 namespace roommated {
@@ -29,12 +30,10 @@ namespace roommated {
 namespace {
 
 using roommate::core::ascii_lower;
-using roommate::core::Ipv4;
-using roommate::core::Ipv4Prefix;
+using roommate::core::Ip;
+using roommate::core::Prefix;
 
 constexpr std::size_t max_name = 100;
-// The server skips wider ranges (CatalogIndex::build).
-constexpr std::uint8_t widest = 16;
 constexpr const char* empty_catalog =
     "# Services that clients can send through the VPN. See docs/server.md.\n\nversion = \"1\"\n";
 
@@ -95,21 +94,26 @@ std::optional<std::string> add_address(CatalogFile::Service& to, std::string_vie
     to.asns.push_back(*n);
     return std::nullopt;
   }
-  auto range = Ipv4Prefix::parse(lower);
-  if (const auto one = Ipv4::parse(lower)) {
-    range = Ipv4Prefix{*one, 32};
+  auto range = Prefix::parse(lower);
+  if (const auto one = Ip::parse(lower)) {
+    range = Prefix(*one);
   }
   if (range) {
-    if (range->len < widest) {
-      return std::string(word) + " is too wide: use ranges of /16 or smaller";
+    if (range->addr.is_v6() && roommate::server::special(range->network())) {
+      return std::string(word) + " is not on the public internet";
     }
-    to.prefixes.push_back(Ipv4Prefix{range->network(), range->len});
+    // The server skips wider ones.
+    const auto widest = range->is_v4() ? roommate::server::widest_prefix : roommate::server::widest_prefix6;
+    if (range->len < widest) {
+      return std::string(word) + " is too wide: use ranges of /" + std::to_string(widest) + " or smaller";
+    }
+    to.prefixes.push_back(Prefix(range->network(), range->len));
     return std::nullopt;
   }
   auto site = site_of(lower);
   if (site.empty()) {
     return "\"" + std::string(word) +
-           "\" is not a site (example.com), an IPv4 address or range (203.0.113.0/24) or a network number (AS64500)";
+           "\" is not a site (example.com), an address or range (203.0.113.0/24) or a network number (AS64500)";
   }
   to.domains.push_back(std::move(site));
   return std::nullopt;
@@ -202,7 +206,7 @@ std::expected<CatalogAddition, std::string> add_service(std::string_view text, c
   }
   drop_repeated(svc.domains);
   drop_repeated(svc.asns);
-  drop_repeated(svc.prefixes, &Ipv4Prefix::str);
+  drop_repeated(svc.prefixes, &Prefix::str);
   if (!list.empty() && !valid_list_id(list)) {
     return std::unexpected("\"" + std::string(list) + "\" is not the name of a community list");
   }
@@ -340,7 +344,17 @@ std::size_t client_size(CatalogFile file, const RangesFile& ranges) {
   roommate::server::Catalog catalog;
   catalog.version = file.version;
   catalog.services.assign(file.services.begin(), file.services.end());
-  return roommate::core::proto::encode(roommate::server::CatalogIndex::build(&catalog, nullptr).wire()).size();
+  // Two messages must fit: the list, and the address ranges, where an IPv6 one can take more room than in the list.
+  constexpr std::size_t range_size = 1 + 4 + 4 + 1;
+  constexpr std::size_t range_size6 = 1 + 16 + 16 + 1;
+  std::size_t ranges_size = 0;
+  for (const auto& svc : catalog.services) {
+    for (const auto& p : svc.prefixes) {
+      ranges_size += p.is_v4() ? range_size : range_size6;
+    }
+  }
+  const auto index = roommate::server::CatalogIndex::build(&catalog, nullptr, true);
+  return std::max(roommate::core::proto::encode(index.wire()).size(), ranges_size);
 }
 
 int catalog_add_command(const std::filesystem::path& config_path, std::string_view name, std::string_view addresses,

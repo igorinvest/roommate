@@ -24,7 +24,8 @@ public:
   // Reads the catalog again. Returns the services with an address range that cannot be used.
   std::vector<std::string> load(DestinationPolicy* policy);
 
-  std::vector<core::capsule::IpRange> routes(const Selection& s) const;
+  // IPv6 is for clients that have an IPv6 address.
+  std::vector<core::capsule::IpRange> routes(const Selection& s, bool ipv6) const;
   std::vector<core::Ipv4> dns() const;
 
   // What the relay serves: any site, or in listed mode the services that are on by default.

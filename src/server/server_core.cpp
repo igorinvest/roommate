@@ -36,6 +36,9 @@ DnsProxySettings dns_settings(const ServerSettings& settings) {
   dns.upstream = upstream(settings);
   dns.gateway = settings.gateway();
   dns.fake_range = settings.fake_range;
+  if (settings.ipv6) {
+    dns.fake_range6 = fake_range6;
+  }
   dns.timeout_ms = settings.dns_timeout_ms;
   dns.fake_idle_s = settings.fake_idle_s;
   return dns;
@@ -43,8 +46,7 @@ DnsProxySettings dns_settings(const ServerSettings& settings) {
 
 ServerSettings with_routes(ServerSettings settings) {
   if (settings.routes.empty()) {
-    settings.routes.push_back(core::capsule::IpRange{core::capsule::IpAddress::v4(core::Ipv4{0}),
-                                                     core::capsule::IpAddress::v4(core::Ipv4{0xffffffffu}), 0});
+    settings.routes.push_back({core::Ipv4{0}, core::Ipv4{0xffffffffu}, 0});
   }
   return settings;
 }
@@ -72,7 +74,7 @@ ServerCore::ServerCore(ServerSettings settings, ServerHooks hooks, std::unique_p
             if (s == nullptr) {
               return std::nullopt;
             }
-            return DnsClient{s->id, s->user_id, s->ip, &s->selection};
+            return DnsClient{s->id, s->user_id, s->ip, &s->selection, s->ipv6};
           },
           [this](core::Ipv4 client, std::span<const std::uint8_t> pkt) { packets_.to_client(client, pkt); }),
       resolver_(*loop_, resolver_address(settings_), std::chrono::milliseconds(settings_.dns_timeout_ms)),
@@ -209,6 +211,15 @@ void ServerCore::load_catalog() {
   }
 }
 
+void ServerCore::send_network(Session& s) {
+  std::vector<core::capsule::AssignedAddress> addresses{{0, s.ip, 32}};
+  if (s.ipv6) {
+    addresses.push_back({0, address6(s.ip), 128});
+  }
+  s.tunnel->send_address_assign(addresses);
+  s.tunnel->send_routes(routing_.routes(s.selection, s.ipv6));
+}
+
 void ServerCore::policy_changed() {
   loop_->post([this] {
     load_catalog();
@@ -218,7 +229,7 @@ void ServerCore::policy_changed() {
     relay_users_.catalog_changed();
     for (Session* s : sessions_.all()) {
       routing_.update(s->selection);
-      s->tunnel->send_routes(routing_.routes(s->selection));
+      s->tunnel->send_routes(routing_.routes(s->selection, s->ipv6));
       if (s->control) {
         s->control(*routing_.announcement());
       }

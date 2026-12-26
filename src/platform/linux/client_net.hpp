@@ -13,7 +13,8 @@
 
 namespace roommate::platform::lnx {
 
-std::vector<core::Ipv4Prefix> ranges_to_prefixes(const std::vector<core::capsule::IpRange>& ranges);
+// For routes: the whole of IPv4 or IPv6 comes as two halves, which leave the default route as it is.
+std::vector<core::Prefix> ranges_to_prefixes(const std::vector<core::capsule::IpRange>& ranges);
 
 core::Status cleanup_from_state(const std::filesystem::path& state);
 
@@ -40,9 +41,11 @@ public:
   void revert() override;
 
 private:
-  core::Status set_routes(const std::string& ifname, std::vector<core::Ipv4Prefix> next);
+  core::Status set_routes(const std::string& ifname, std::vector<core::Prefix> next);
 
-  std::vector<core::Ipv4Prefix> applied_;
+  std::vector<core::Prefix> applied_;
+  // Whether the tunnel's interface has an IPv6 address. Without one, IPv6 routes are left out.
+  bool ipv6_ = false;
   bool ipv6_blocked_ = false;
   core::Status apply_dns(const std::string& ifname, const std::vector<core::Ipv4>& dns);
   std::shared_ptr<StateFile> state_;

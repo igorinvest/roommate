@@ -23,7 +23,7 @@ endif()
 # The suites, for `sudo ctest -L e2e` (Linux, root: they create network namespaces). Run without
 # root they report as skipped.
 if(ROOMMATE_LINUX AND TARGET roommate::server AND TARGET roommate::client)
-  set(roommate_e2e local:ws local:quic local:switch reality:ws split:ws setup:ws relay:ws browser:ws)
+  set(roommate_e2e local:ws local:quic local:switch reality:ws split:ws setup:ws relay:ws ipv6:ws browser:ws)
   foreach(item IN LISTS roommate_e2e)
     string(REPLACE ":" ";" parts ${item})
     list(GET parts 0 suite)

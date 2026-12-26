@@ -14,7 +14,7 @@ namespace roommated {
 
 namespace {
 
-using roommate::core::Ipv4Prefix;
+using roommate::core::Prefix;
 
 AppError err(const std::filesystem::path& file, std::string where, std::string what) {
   return AppError{file.string(), std::move(where), std::move(what)};
@@ -142,7 +142,7 @@ std::expected<CatalogFile, AppError> catalog_from(const toml::parse_result& pars
       if (auto* p = (*st)["prefixes"].as_array()) {
         for (const auto& x : *p) {
           auto v = x.value<std::string>();
-          auto pre = v ? Ipv4Prefix::parse(*v) : std::nullopt;
+          auto pre = v ? Prefix::parse(*v) : std::nullopt;
           if (!pre) {
             return std::unexpected(err(path, where + ".prefixes", "expected address/len"));
           }

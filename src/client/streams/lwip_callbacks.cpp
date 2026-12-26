@@ -69,4 +69,6 @@ err_t StreamStack::Lwip::output(netif* nif, pbuf* p, const ip4_addr_t*) {
   return ERR_OK;
 }
 
+err_t StreamStack::Lwip::output6(netif* nif, pbuf* p, const ip6_addr_t*) { return output(nif, p, nullptr); }
+
 }

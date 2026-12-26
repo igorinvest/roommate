@@ -240,8 +240,32 @@ std::vector<std::uint8_t> build_udp_v4(Ipv4 src, std::uint16_t src_port, Ipv4 ds
   return out;
 }
 
+namespace {
+
+constexpr std::uint8_t tcp_fin = 0x01, tcp_syn = 0x02, tcp_rst = 0x04, tcp_ack = 0x10;
+
+// The TCP header that refuses the segment `tcp`, without its checksum.
+void write_reset(std::span<std::uint8_t> out, std::span<const std::uint8_t> tcp, std::size_t payload) {
+  const std::uint8_t flags = tcp[13];
+  set16(out, 0, get16(tcp, 2));
+  set16(out, 2, get16(tcp, 0));
+  out[12] = 5 << 4;
+  if ((flags & tcp_ack) != 0) {
+    std::copy_n(tcp.begin() + 8, 4, out.begin() + 4);
+    out[13] = tcp_rst;
+    return;
+  }
+  const auto seq = (std::uint32_t{get16(tcp, 4)} << 16) | get16(tcp, 6);
+  const auto next = static_cast<std::uint32_t>(seq + payload + ((flags & tcp_syn) != 0 ? 1 : 0) +
+                                               ((flags & tcp_fin) != 0 ? 1 : 0));
+  set16(out, 8, static_cast<std::uint16_t>(next >> 16));
+  set16(out, 10, static_cast<std::uint16_t>(next));
+  out[13] = tcp_rst | tcp_ack;
+}
+
+}
+
 std::vector<std::uint8_t> refusal_v4(std::span<const std::uint8_t> pkt) {
-  constexpr std::uint8_t fin = 0x01, syn = 0x02, rst = 0x04, ack = 0x10;
   const auto m = inspect(pkt);
   // Later fragments have no ports, and a refusal is never refused.
   if (!m || m->version != 4 || (get16(pkt, 6) & 0x1fffu) != 0 || m->src_port == 0) {
@@ -251,25 +275,12 @@ std::vector<std::uint8_t> refusal_v4(std::span<const std::uint8_t> pkt) {
   const Ipv4 to = *src_v4(pkt);
   const std::size_t l4 = std::size_t{pkt[0] & 0x0fu} * 4;
   if (m->protocol == proto_tcp) {
-    if ((m->tcp_flags & rst) != 0) {
+    if ((m->tcp_flags & tcp_rst) != 0) {
       return {};
     }
     auto out = ipv4(from, to, proto_tcp, 20);
     const std::span<std::uint8_t> p(out);
-    set16(p, 20, m->dst_port);
-    set16(p, 22, m->src_port);
-    p[32] = 5 << 4;
-    if ((m->tcp_flags & ack) != 0) {
-      std::copy_n(pkt.begin() + static_cast<std::ptrdiff_t>(l4) + 8, 4, out.begin() + 24);
-      p[33] = rst;
-    } else {
-      const auto seq = (std::uint32_t{get16(pkt, l4 + 4)} << 16) | get16(pkt, l4 + 6);
-      const auto next = static_cast<std::uint32_t>(seq + m->payload_size + ((m->tcp_flags & syn) != 0 ? 1 : 0) +
-                                                   ((m->tcp_flags & fin) != 0 ? 1 : 0));
-      set16(p, 28, static_cast<std::uint16_t>(next >> 16));
-      set16(p, 30, static_cast<std::uint16_t>(next));
-      p[33] = rst | ack;
-    }
+    write_reset(p.subspan(20), pkt.subspan(l4), m->payload_size);
     set16(p, 36, check_with_addresses(p));
     return out;
   }
@@ -284,6 +295,143 @@ std::vector<std::uint8_t> refusal_v4(std::span<const std::uint8_t> pkt) {
   std::copy_n(pkt.begin(), quoted, out.begin() + 28);
   set16(p, 22, static_cast<std::uint16_t>(~fold(sum_bytes(p.subspan(20), 0))));
   return out;
+}
+
+std::optional<Payload6> payload_v6(std::span<const std::uint8_t> pkt) noexcept {
+  constexpr std::uint8_t hop_by_hop = 0, routing = 43, fragment = 44, options = 60, mobility = 135, hip = 139,
+                         shim = 140;
+  if (pkt.size() < 40 || (pkt[0] >> 4) != 6) {
+    return std::nullopt;
+  }
+  Payload6 out{pkt[6], 40, false};
+  if (out.protocol == fragment) {
+    if (pkt.size() < 48) {
+      return std::nullopt;
+    }
+    out = {pkt[40], 48, (get16(pkt, 42) >> 3) != 0};
+  }
+  for (const auto other : {hop_by_hop, routing, fragment, options, mobility, hip, shim}) {
+    if (out.protocol == other) {
+      return std::nullopt;
+    }
+  }
+  return out;
+}
+
+namespace {
+
+constexpr std::size_t src6 = 8;
+constexpr std::size_t dst6 = 24;
+
+std::optional<Ip> addr_v6(std::span<const std::uint8_t> pkt, std::size_t at) noexcept {
+  if (pkt.size() < 40 || (pkt[0] >> 4) != 6) {
+    return std::nullopt;
+  }
+  return Ipv6::from_bytes(pkt.subspan(at).first<16>());
+}
+
+bool set_addr_v6(std::span<std::uint8_t> pkt, std::size_t at, Ipv6 addr) noexcept {
+  const auto payload = payload_v6(pkt);
+  if (!payload) {
+    return false;
+  }
+  // The header has no checksum of its own; the one of what it carries covers the addresses.
+  std::size_t check = 0;
+  if (!payload->later_fragment) {
+    check = payload->protocol == proto_tcp     ? payload->at + 16
+            : payload->protocol == proto_udp   ? payload->at + 6
+            : payload->protocol == proto_icmp6 ? payload->at + 2
+                                               : 0;
+  }
+  if (check + 2 > pkt.size()) {
+    return false;
+  }
+  const auto to = addr.bytes();
+  for (std::size_t i = 0; i < to.size(); i += 4) {
+    const auto word = [](std::span<const std::uint8_t> p, std::size_t off) {
+      return (std::uint32_t{get16(p, off)} << 16) | get16(p, off + 2);
+    };
+    if (check != 0) {
+      set16(pkt, check, adjust(get16(pkt, check), word(pkt, at + i), word(to, i)));
+    }
+  }
+  if (check != 0 && payload->protocol == proto_udp && get16(pkt, check) == 0) {
+    set16(pkt, check, 0xffff);
+  }
+  std::copy(to.begin(), to.end(), pkt.begin() + static_cast<std::ptrdiff_t>(at));
+  return true;
+}
+
+// An IPv6 header from the receiver of pkt to its sender, and room for `size` bytes after it.
+std::vector<std::uint8_t> answer_v6(std::span<const std::uint8_t> pkt, std::uint8_t protocol, std::size_t size) {
+  std::vector<std::uint8_t> out(40 + size, 0);
+  const std::span<std::uint8_t> p(out);
+  p[0] = 0x60;
+  set16(p, 4, static_cast<std::uint16_t>(size));
+  p[6] = protocol;
+  p[7] = 64;
+  std::copy_n(pkt.begin() + dst6, 16, out.begin() + src6);
+  std::copy_n(pkt.begin() + src6, 16, out.begin() + dst6);
+  return out;
+}
+
+std::uint16_t check_with_addresses_v6(std::span<const std::uint8_t> p) {
+  std::uint32_t sum = sum_bytes(p.subspan(src6, 32), 0);
+  sum += p[6];
+  sum += static_cast<std::uint32_t>(p.size() - 40);
+  return static_cast<std::uint16_t>(~fold(sum_bytes(p.subspan(40), sum)));
+}
+
+std::vector<std::uint8_t> refusal_v6(std::span<const std::uint8_t> pkt) {
+  const auto payload = payload_v6(pkt);
+  if (!payload || payload->at != 40) {
+    return {};
+  }
+  if (payload->protocol == proto_tcp && pkt.size() >= 60) {
+    const std::size_t head = std::size_t{static_cast<std::uint8_t>(pkt[52] >> 4)} * 4;
+    if (head < 20 || pkt.size() < 40 + head || (pkt[53] & tcp_rst) != 0) {
+      return {};
+    }
+    auto out = answer_v6(pkt, proto_tcp, 20);
+    write_reset(std::span(out).subspan(40), pkt.subspan(40), pkt.size() - 40 - head);
+    set16(out, 56, check_with_addresses_v6(out));
+    return out;
+  }
+  if (payload->protocol != proto_udp || pkt.size() < 48) {
+    return {};
+  }
+  // ICMPv6 "port unreachable", with as much of the packet as fits into the smallest one everyone takes.
+  const std::size_t quoted = std::min<std::size_t>(pkt.size(), 1280 - 48);
+  auto out = answer_v6(pkt, proto_icmp6, 8 + quoted);
+  out[40] = 1;
+  out[41] = 4;
+  std::copy_n(pkt.begin(), quoted, out.begin() + 48);
+  set16(out, 42, check_with_addresses_v6(out));
+  return out;
+}
+
+}
+
+std::optional<Ip> src(std::span<const std::uint8_t> pkt) noexcept {
+  const auto v4 = src_v4(pkt);
+  return v4 ? std::optional<Ip>(*v4) : addr_v6(pkt, src6);
+}
+
+std::optional<Ip> dst(std::span<const std::uint8_t> pkt) noexcept {
+  const auto v4 = dst_v4(pkt);
+  return v4 ? std::optional<Ip>(*v4) : addr_v6(pkt, dst6);
+}
+
+bool set_src(std::span<std::uint8_t> pkt, const Ip& addr) noexcept {
+  return addr.is_v4() ? set_src_v4(pkt, addr.v4()) : set_addr_v6(pkt, src6, addr.v6());
+}
+
+bool set_dst(std::span<std::uint8_t> pkt, const Ip& addr) noexcept {
+  return addr.is_v4() ? set_dst_v4(pkt, addr.v4()) : set_addr_v6(pkt, dst6, addr.v6());
+}
+
+std::vector<std::uint8_t> refusal(std::span<const std::uint8_t> pkt) {
+  return !pkt.empty() && (pkt[0] >> 4) == 6 ? refusal_v6(pkt) : refusal_v4(pkt);
 }
 
 }

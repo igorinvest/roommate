@@ -21,14 +21,14 @@ namespace {
 [[noreturn]] void fail(const char* what) { throw std::system_error(errno, std::generic_category(), what); }
 
 void bind_to(const Socket& s, const std::string& ip, std::uint16_t port) {
-  const auto sa = address(ip, port);
-  if (bind(s.fd(), reinterpret_cast<const sockaddr*>(&sa), sizeof(sa)) != 0) {
+  const auto sa = any_address(ip, port);
+  if (bind(s.fd(), sa.get(), sa.size) != 0) {
     fail("bind");
   }
 }
 
 Socket listen_on(const std::string& ip, std::uint16_t port) {
-  Socket s(socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0));
+  Socket s(socket(any_address(ip, port).family(), SOCK_STREAM | SOCK_CLOEXEC, 0));
   const int on = 1;
   setsockopt(s.fd(), SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
   bind_to(s, ip, port);
@@ -45,13 +45,10 @@ struct Peer {
 
 Peer accept_from(const Socket& listener) {
   for (;;) {
-    sockaddr_in sa{};
-    socklen_t len = sizeof(sa);
-    const int fd = accept4(listener.fd(), reinterpret_cast<sockaddr*>(&sa), &len, SOCK_CLOEXEC);
+    AnyAddress sa;
+    const int fd = accept4(listener.fd(), sa.get(), &sa.size, SOCK_CLOEXEC);
     if (fd >= 0) {
-      char ip[INET_ADDRSTRLEN] = {};
-      inet_ntop(AF_INET, &sa.sin_addr, ip, sizeof(ip));
-      return {Socket(fd), ip};
+      return {Socket(fd), sa.ip()};
     }
     if (errno != EINTR && errno != ECONNABORTED) {
       fail("accept");
@@ -70,7 +67,8 @@ bool read_exactly(int fd, std::span<std::uint8_t> out) {
   return true;
 }
 
-using Answers = std::map<std::string, in_addr>;
+// By name and type.
+using Answers = std::map<std::pair<std::string, std::uint16_t>, Bytes>;
 
 std::optional<Bytes> dns_answer(View query, const Answers& answers) {
   try {
@@ -90,9 +88,9 @@ std::optional<Bytes> dns_answer(View query, const Answers& answers) {
     const auto type = r.u16();
     r.u16();
     std::printf("%s\n", name.c_str());
-    const auto found = answers.find(name);
-    const bool known = found != answers.end();
-    const bool give = known && type == 1;
+    const auto found = answers.find({name, type});
+    const bool give = found != answers.end();
+    const bool known = give || answers.contains({name, 1}) || answers.contains({name, 28});
     Bytes out;
     put16(out, id);
     put16(out, known ? 0x8180 : 0x8183);
@@ -103,11 +101,13 @@ std::optional<Bytes> dns_answer(View query, const Answers& answers) {
     const auto question = query.subspan(12, r.at() - 12);
     out.insert(out.end(), question.begin(), question.end());
     if (give) {
-      // The name is the question's; type A, class IN, 30 seconds, 4 bytes.
-      const std::uint8_t record[] = {0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 30, 0, 4};
+      // The name is the question's; class IN, 30 seconds.
+      put16(out, 0xc00c);
+      put16(out, type);
+      const std::uint8_t record[] = {0, 1, 0, 0, 0, 30};
       out.insert(out.end(), std::begin(record), std::end(record));
-      const auto* ip = reinterpret_cast<const std::uint8_t*>(&found->second);
-      out.insert(out.end(), ip, ip + 4);
+      put16(out, static_cast<std::uint32_t>(found->second.size()));
+      out.insert(out.end(), found->second.begin(), found->second.end());
     }
     return out;
   } catch (const std::runtime_error&) {
@@ -247,7 +247,11 @@ int dns(const std::string& bind_ip, const std::vector<std::string>& answers) {
     if (eq == std::string::npos) {
       throw std::invalid_argument("not NAME=ADDRESS: " + a);
     }
-    known[a.substr(0, eq)] = address(a.substr(eq + 1), 0).sin_addr;
+    const auto ip = any_address(a.substr(eq + 1), 0);
+    const bool v6 = ip.family() == AF_INET6;
+    const auto* raw = v6 ? reinterpret_cast<const std::uint8_t*>(&reinterpret_cast<const sockaddr_in6*>(&ip.data)->sin6_addr)
+                         : reinterpret_cast<const std::uint8_t*>(&reinterpret_cast<const sockaddr_in*>(&ip.data)->sin_addr);
+    known[{a.substr(0, eq), v6 ? 28 : 1}] = Bytes(raw, raw + (v6 ? 16 : 4));
   }
   const auto udp = udp_socket();
   bind_to(udp, bind_ip, 53);
@@ -268,15 +272,14 @@ int dns(const std::string& bind_ip, const std::vector<std::string>& answers) {
 }
 
 int udp_echo(const std::string& bind_ip, std::uint16_t port) {
-  const auto s = udp_socket();
+  const auto s = udp_socket(0, any_address(bind_ip, port).family());
   bind_to(s, bind_ip, port);
   Bytes buf(65535);
   for (;;) {
-    sockaddr_in from{};
-    socklen_t len = sizeof(from);
-    const auto n = recvfrom(s.fd(), buf.data(), buf.size(), 0, reinterpret_cast<sockaddr*>(&from), &len);
+    AnyAddress from;
+    const auto n = recvfrom(s.fd(), buf.data(), buf.size(), 0, from.get(), &from.size);
     if (n >= 0) {
-      sendto(s.fd(), buf.data(), static_cast<std::size_t>(n), 0, reinterpret_cast<const sockaddr*>(&from), len);
+      sendto(s.fd(), buf.data(), static_cast<std::size_t>(n), 0, from.get(), from.size);
     }
   }
 }

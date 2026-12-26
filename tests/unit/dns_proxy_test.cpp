@@ -5,6 +5,7 @@
 
 #include "core/io/udp.hpp"
 #include "server/dns/dns_proxy.hpp"
+#include "server/settings.hpp"
 
 using namespace roommate::core;
 using namespace roommate::server;
@@ -27,6 +28,8 @@ struct Fixture {
   std::unique_ptr<UdpSocket> upstream;
   std::unique_ptr<DnsProxy> proxy;
   bool answer = true;
+  bool six = false;
+  DnsProxySettings settings;
 
   explicit Fixture(bool with_upstream = true, unsigned timeout_ms = 2000) {
     Catalog cat;
@@ -35,7 +38,6 @@ struct Fixture {
     catalog = std::make_shared<const CatalogIndex>(CatalogIndex::build(&cat));
     catalog->choose(selection, {"video"});
     client = DnsClient{{1}, "alice", A("10.66.0.2"), &selection};
-    DnsProxySettings settings;
     settings.gateway = A("10.66.0.1");
     settings.fake_range = P("198.18.0.0/15");
     settings.timeout_ms = timeout_ms;
@@ -46,12 +48,22 @@ struct Fixture {
             if (!answer || !q) {
               return;
             }
+            if (q->question.type == dns::type_aaaa) {
+              const dns::Record records[] = {{*Ipv6::parse("2600::1"), 60}};
+              upstream->send(dns::build_answer(*q, dns::Rcode::noerror, records), from);
+              return;
+            }
             const dns::Record records[] = {{A("10.1.2.3"), 600}, {A("203.0.113.5"), 60}, {A("192.0.2.7"), 60}};
             upstream->send(dns::build_answer(*q, dns::Rcode::noerror, records), from);
           }));
       settings.upstream = A("127.0.0.1");
       settings.upstream_port = port_of(upstream->local());
     }
+    make();
+  }
+
+  void make() {
+    settings.fake_range6 = six ? std::optional(fake_range6) : std::nullopt;
     proxy = std::make_unique<DnsProxy>(
         *loop, settings,
         [this](const auth::SessionId& id) { return id == client.id ? std::optional<DnsClient>(client) : std::nullopt; },
@@ -101,6 +113,26 @@ TEST(DnsProxy, NamesOutsideTheSelectionAreRefused) {
   EXPECT_EQ(f.proxy->counters().refused.get(), 1u);
 }
 
+TEST(DnsProxy, Ipv6AddressesOnlyForClientsThatHaveIpv6) {
+  Fixture f;
+  f.six = true;
+  f.make();
+  f.ask("video.example", dns::type_aaaa);
+  EXPECT_TRUE(f.reply().records.empty()) << "a client without IPv6 would wait for a site it cannot reach";
+  f.client.ipv6 = true;
+  f.ask("video.example", dns::type_aaaa);
+  while (f.sent.size() < 2 && !::testing::Test::HasFailure()) {
+    f.wait();  // the first answer stopped the loop before it ran
+  }
+  const auto a = f.reply(1);
+  ASSERT_EQ(a.records.size(), 1u);
+  ASSERT_TRUE(a.records[0].addr.is_v6());
+  EXPECT_TRUE(fake_range6.contains(a.records[0].addr.v6()));
+  EXPECT_EQ(f.proxy->real_for("alice", a.records[0].addr)->real, Ip(*Ipv6::parse("2600::1")));
+  f.ask("other.example", dns::type_aaaa);
+  EXPECT_EQ(f.reply(2).rcode, dns::Rcode::refused);
+}
+
 TEST(DnsProxy, AnswersOutsideTheListGetFakeAddresses) {
   Fixture f;
   f.ask("www.video.example");
@@ -110,8 +142,8 @@ TEST(DnsProxy, AnswersOutsideTheListGetFakeAddresses) {
   ASSERT_EQ(a.records.size(), 3u);
   EXPECT_EQ(a.records[0].addr, A("10.1.2.3"));
   EXPECT_EQ(a.records[0].ttl, 300u);
-  EXPECT_TRUE(P("198.18.0.0/15").contains(a.records[1].addr));
-  EXPECT_TRUE(P("198.18.0.0/15").contains(a.records[2].addr));
+  EXPECT_TRUE(P("198.18.0.0/15").contains(a.records[1].addr.v4()));
+  EXPECT_TRUE(P("198.18.0.0/15").contains(a.records[2].addr.v4()));
   auto hit = f.proxy->real_for("alice", a.records[1].addr);
   ASSERT_TRUE(hit);
   EXPECT_EQ(hit->real, A("203.0.113.5"));

@@ -155,8 +155,12 @@ std::optional<Answer> parse_answer(std::span<const std::uint8_t> msg) {
     if (pos + rdlen > msg.size()) {
       return std::nullopt;
     }
-    if (type == type_a && cls == class_in && rdlen == 4) {
-      a.records.push_back({Ipv4{be32(msg, pos)}, ttl});
+    if (type == a.question.type && cls == class_in) {
+      if (type == type_a && rdlen == 4) {
+        a.records.push_back({Ipv4{be32(msg, pos)}, ttl});
+      } else if (type == type_aaaa && rdlen == 16) {
+        a.records.push_back({Ipv6::from_bytes(msg.subspan(pos).first<16>()), ttl});
+      }
     }
     pos += rdlen;
   }
@@ -182,7 +186,7 @@ std::vector<std::uint8_t> build_query(std::uint16_t id, const Question& q) {
 
 std::vector<std::uint8_t> build_answer(const Query& q, Rcode rcode, std::span<const Record> records) {
   std::vector<std::uint8_t> out;
-  out.reserve(header_size + q.question.name.size() + 6 + records.size() * 16);
+  out.reserve(header_size + q.question.name.size() + 6 + records.size() * 28);
   put16(out, q.id);
   put16(out, static_cast<std::uint16_t>(0x8080u | (q.rd ? 0x0100u : 0u) | static_cast<std::uint16_t>(rcode)));
   put16(out, 1);
@@ -196,11 +200,17 @@ std::vector<std::uint8_t> build_answer(const Query& q, Rcode rcode, std::span<co
   put16(out, q.question.cls);
   for (const auto& r : records) {
     put16(out, 0xc00c);
-    put16(out, type_a);
+    put16(out, r.addr.is_v4() ? type_a : type_aaaa);
     put16(out, class_in);
     put32(out, r.ttl);
-    put16(out, 4);
-    put32(out, r.addr.value);
+    if (r.addr.is_v4()) {
+      put16(out, 4);
+      put32(out, r.addr.v4().value);
+    } else {
+      const auto b = r.addr.v6().bytes();
+      put16(out, static_cast<std::uint16_t>(b.size()));
+      out.insert(out.end(), b.begin(), b.end());
+    }
   }
   return out;
 }

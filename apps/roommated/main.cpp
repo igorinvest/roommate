@@ -223,7 +223,9 @@ static int run_main(int argc, char** argv) {
   roommated::DaemonConfig& cfg = *loaded;
   warn_unknown(config_path, cfg);
   if (net_params) {
-    std::printf("%s %s\n", cfg.server.tun_name.c_str(), cfg.server.pool.str().c_str());
+    // The IPv6 range is there only when clients may have IPv6.
+    std::printf("%s %s%s\n", cfg.server.tun_name.c_str(), cfg.server.pool.str().c_str(),
+                cfg.server.ipv6 ? (" " + roommate::server::pool6.str()).c_str() : "");
     return exit_ok;
   }
   auto loaded_users = roommated::load_users(cfg.users);

@@ -34,7 +34,8 @@ public:
   Sessions(const ServerSettings& settings, Counters& counters, core::ShapingFactory shaping, Hooks hooks);
 
   Session* find(const core::auth::SessionId& id);
-  Session* find(core::Ipv4 ip);
+  // Null for an IPv6 address of a session that has no IPv6.
+  Session* find(const core::Ip& ip);
   // Room for one more device of this user. The longest unused session, kept for a device that went away, makes way;
   // false when all of them are connected.
   bool make_room(const UserRecord& user);

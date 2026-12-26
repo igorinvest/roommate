@@ -5,12 +5,19 @@ namespace roommate::server {
 std::vector<std::string> Routing::load(DestinationPolicy* policy) {
   const auto catalog = policy != nullptr ? policy->catalog() : nullptr;
   std::vector<std::string> rejected;
-  catalog_ = CatalogIndex::build(catalog.get(), &rejected);
+  catalog_ = CatalogIndex::build(catalog.get(), &rejected, settings_.ipv6);
   return rejected;
 }
 
-std::vector<core::capsule::IpRange> Routing::routes(const Selection& s) const {
-  return listed() ? catalog_.routes(s, settings_.fake_range, settings_.gateway()) : settings_.routes;
+std::vector<core::capsule::IpRange> Routing::routes(const Selection& s, bool ipv6) const {
+  if (listed()) {
+    return catalog_.routes(s, settings_.fake_range, settings_.gateway(), ipv6);
+  }
+  auto all = settings_.routes;
+  if (ipv6) {
+    all.push_back({core::Ipv6{0}, core::Ipv6{~core::uint128{0}}, 0});
+  }
+  return all;
 }
 
 std::vector<core::Ipv4> Routing::dns() const {

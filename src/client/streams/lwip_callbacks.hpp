@@ -19,6 +19,7 @@ struct StreamStack::Lwip {
   // lwIP reports nothing more about this connection.
   static void detach(tcp_pcb* pcb);
   static err_t output(netif* nif, pbuf* p, const ip4_addr_t* addr);
+  static err_t output6(netif* nif, pbuf* p, const ip6_addr_t* addr);
 
 private:
   static err_t accepted(void* stack, tcp_pcb* pcb, err_t err);

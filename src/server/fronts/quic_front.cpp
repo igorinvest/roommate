@@ -181,9 +181,7 @@ struct QuicFront::Impl {
     s->quic = c;
     s->quic_pipe = std::make_unique<quic::QuicPipe>(*c);
     s->tunnel->set_pipe(s->quic_pipe.get());
-    const core::capsule::AssignedAddress addr{0, core::capsule::IpAddress::v4(s->ip), 32};
-    s->tunnel->send_address_assign(std::span(&addr, 1));
-    s->tunnel->send_routes(server.routing().routes(s->selection));
+    server.send_network(*s);
     server.transports().on_event(*s, core::transport::TransportEvent::quic_up);
     return true;
   }

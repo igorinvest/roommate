@@ -292,12 +292,11 @@ bool parse_routes(const std::string& list, std::vector<roommate::core::capsule::
   while (pos <= list.size()) {
     auto comma = list.find(',', pos);
     auto item = list.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos);
-    auto p = roommate::core::Ipv4Prefix::parse(item);
+    auto p = roommate::core::Prefix::parse(item);
     if (!p) {
       return false;
     }
-    out.push_back(
-        {roommate::core::capsule::IpAddress::v4(p->network()), roommate::core::capsule::IpAddress::v4(p->last()), 0});
+    out.push_back({p->network(), p->last(), 0});
     if (comma == std::string::npos) {
       break;
     }

@@ -79,4 +79,28 @@ core::Status configure_utun(const std::string& name, core::Ipv4 addr, unsigned m
   return ok ? core::Status{} : fail(Errc::io);
 }
 
+core::Status add_utun_address6(const std::string& name, core::Ipv6 addr) {
+  const int s = ::socket(AF_INET6, SOCK_DGRAM, 0);
+  if (s < 0) {
+    return fail(Errc::socket);
+  }
+  const auto set = [](sockaddr_in6& sa, core::Ipv6 a) {
+    sa.sin6_len = sizeof(sa);
+    sa.sin6_family = AF_INET6;
+    const auto b = a.bytes();
+    std::memcpy(&sa.sin6_addr, b.data(), b.size());
+  };
+  in6_aliasreq ar{};
+  std::strncpy(ar.ifra_name, name.c_str(), sizeof(ar.ifra_name) - 1);
+  set(ar.ifra_addr, addr);
+  set(ar.ifra_prefixmask, core::Ipv6{~core::uint128{0}});
+  ar.ifra_flags = IN6_IFF_NODAD;
+  // ND6_INFINITE_LIFETIME; its header does not compile here.
+  ar.ifra_lifetime.ia6t_vltime = 0xffffffff;
+  ar.ifra_lifetime.ia6t_pltime = 0xffffffff;
+  const bool ok = ::ioctl(s, SIOCAIFADDR_IN6, &ar) == 0;
+  ::close(s);
+  return ok ? core::Status{} : fail(Errc::io);
+}
+
 }

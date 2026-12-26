@@ -120,6 +120,10 @@ constexpr std::array docs{
     SettingText{"tunnel.mtu", "Packet size", "",
                 "The largest packet inside the tunnel. Lower it only if some sites hang while others work.", "",
                 "bytes"},
+    SettingText{"tunnel.ipv6", "IPv6", "",
+                "Whether devices get IPv6 through the VPN. Needs a server that has IPv6 itself; without it they get "
+                "IPv4 only.",
+                "", ""},
     SettingText{"tunnel.interface", "Interface name", "", "The name of the server's tunnel network interface.", "", ""},
     SettingText{"routing.fake_range", "Address range for listed names", "",
                 "Addresses the server hands out for the catalog's names. It must not overlap the address range above.",

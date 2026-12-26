@@ -126,6 +126,7 @@ private:
   core::Ipv4 server_ip_{};
   std::vector<std::uint8_t> session_id_;
   std::optional<core::Ipv4> address_;
+  std::optional<core::Ipv6> address6_;
   std::optional<std::vector<core::capsule::IpRange>> routes_;
   std::vector<core::Ipv4> dns_;
   unsigned mtu_ = 1280;

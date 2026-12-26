@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "core/base/errc.hpp"
+#include "core/base/net.hpp"
 #include "core/io/loop.hpp"
 #include "core/io/streams.hpp"
 
@@ -41,7 +42,7 @@ public:
   void set_carrier(core::StreamCarrier* carrier) { carrier_ = carrier; }
   // The carrier's connection is gone: its flows end (the app gets a RST). Call before destroying it.
   void remove_carrier(core::StreamCarrier* carrier);
-  // A packet read from the TUN. Returns false when the packet takes the packet path: not TCP, a new
+  // A packet read from the TUN, IPv4 or IPv6. Returns false when the packet takes the packet path: not TCP, a new
   // flow while no carrier accepts one, or a flow that is not ours (opened on the packet path, or
   // already ended here).
   bool input(std::span<const std::uint8_t> packet);
@@ -60,8 +61,8 @@ public:
   static constexpr std::size_t max_flows = 4096;
 
   struct Key {
-    std::uint32_t src = 0;
-    std::uint32_t dst = 0;
+    core::Ip src;
+    core::Ip dst;
     std::uint16_t sport = 0;
     std::uint16_t dport = 0;
     friend auto operator<=>(const Key&, const Key&) = default;

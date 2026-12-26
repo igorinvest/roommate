@@ -4,42 +4,46 @@
 
 namespace roommate::core {
 
-void RangeSet::add(std::uint32_t first, std::uint32_t last) {
+// The last address has no next one, so nothing here adds 1 to an address before comparing.
+
+template <typename A, typename P>
+void BasicRangeSet<A, P>::add(Value first, Value last) {
   if (first > last) {
     return;
   }
   std::vector<Range> out;
   out.reserve(ranges_.size() + 1);
-  std::uint64_t lo = first;
-  std::uint64_t hi = last;
+  Range now{first, last};
   bool placed = false;
   for (const auto& r : ranges_) {
-    if (std::uint64_t{r.last} + 1 < lo) {
+    if (r.last < now.first && now.first - r.last > 1) {
       out.push_back(r);
-    } else if (r.first > hi + 1) {
+    } else if (r.first > now.last && r.first - now.last > 1) {
       if (!placed) {
-        out.push_back({static_cast<std::uint32_t>(lo), static_cast<std::uint32_t>(hi)});
+        out.push_back(now);
         placed = true;
       }
       out.push_back(r);
     } else {
-      lo = std::min<std::uint64_t>(lo, r.first);
-      hi = std::max<std::uint64_t>(hi, r.last);
+      now.first = std::min(now.first, r.first);
+      now.last = std::max(now.last, r.last);
     }
   }
   if (!placed) {
-    out.push_back({static_cast<std::uint32_t>(lo), static_cast<std::uint32_t>(hi)});
+    out.push_back(now);
   }
   ranges_ = std::move(out);
 }
 
-void RangeSet::add(const RangeSet& other) {
+template <typename A, typename P>
+void BasicRangeSet<A, P>::add(const BasicRangeSet& other) {
   for (const auto& r : other.ranges_) {
     add(r.first, r.last);
   }
 }
 
-void RangeSet::subtract(std::uint32_t first, std::uint32_t last) {
+template <typename A, typename P>
+void BasicRangeSet<A, P>::subtract(Value first, Value last) {
   if (first > last) {
     return;
   }
@@ -51,24 +55,26 @@ void RangeSet::subtract(std::uint32_t first, std::uint32_t last) {
       continue;
     }
     if (r.first < first) {
-      out.push_back({r.first, first - 1});
+      out.push_back({r.first, static_cast<Value>(first - 1)});
     }
     if (r.last > last) {
-      out.push_back({last + 1, r.last});
+      out.push_back({static_cast<Value>(last + 1), r.last});
     }
   }
   ranges_ = std::move(out);
 }
 
-void RangeSet::subtract(const RangeSet& other) {
+template <typename A, typename P>
+void BasicRangeSet<A, P>::subtract(const BasicRangeSet& other) {
   for (const auto& r : other.ranges_) {
     subtract(r.first, r.last);
   }
 }
 
-bool RangeSet::contains(Ipv4 a) const noexcept {
+template <typename A, typename P>
+bool BasicRangeSet<A, P>::contains(A a) const noexcept {
   auto it = std::upper_bound(ranges_.begin(), ranges_.end(), a.value,
-                             [](std::uint32_t v, const Range& r) { return v < r.first; });
+                             [](Value v, const Range& r) { return v < r.first; });
   if (it == ranges_.begin()) {
     return false;
   }
@@ -76,40 +82,67 @@ bool RangeSet::contains(Ipv4 a) const noexcept {
   return a.value <= it->last;
 }
 
-bool RangeSet::overlaps(std::uint32_t first, std::uint32_t last) const noexcept {
-  for (const auto& r : ranges_) {
-    if (r.first <= last && first <= r.last) {
-      return true;
-    }
-  }
-  return false;
+template <typename A, typename P>
+bool BasicRangeSet<A, P>::overlaps(Value first, Value last) const noexcept {
+  return std::any_of(ranges_.begin(), ranges_.end(),
+                     [&](const Range& r) { return r.first <= last && first <= r.last; });
 }
 
-std::uint64_t RangeSet::size() const noexcept {
-  std::uint64_t n = 0;
+template <typename A, typename P>
+auto BasicRangeSet<A, P>::size() const noexcept -> Size {
+  Size n = 0;
   for (const auto& r : ranges_) {
-    n += std::uint64_t{r.last} - r.first + 1;
+    n += Size{r.last} - r.first + 1;
   }
   return n;
 }
 
-std::vector<Ipv4Prefix> RangeSet::to_prefixes() const {
-  std::vector<Ipv4Prefix> out;
+template <typename A, typename P>
+std::vector<P> BasicRangeSet<A, P>::to_prefixes() const {
+  std::vector<P> out;
   for (const auto& r : ranges_) {
-    std::uint64_t lo = r.first;
-    const std::uint64_t hi = r.last;
-    while (lo <= hi) {
-      std::uint8_t len = 32;
-      while (len > 0) {
-        const std::uint64_t sz = std::uint64_t{1} << (32 - (len - 1));
-        if ((lo & (sz - 1)) != 0 || lo + sz - 1 > hi) {
+    for (auto first = r.first;;) {
+      P p{A{first}, static_cast<std::uint8_t>(bits)};
+      while (p.len > 0) {
+        const P wider{A{first}, static_cast<std::uint8_t>(p.len - 1)};
+        if (wider.network().value != first || wider.last().value > r.last) {
           break;
         }
-        --len;
+        p = wider;
       }
-      out.push_back(Ipv4Prefix{Ipv4{static_cast<std::uint32_t>(lo)}, len});
-      lo += std::uint64_t{1} << (32 - len);
+      out.push_back(p);
+      if (p.last().value == r.last) {
+        break;
+      }
+      first = p.last().value + 1;
     }
+  }
+  return out;
+}
+
+template class BasicRangeSet<Ipv4, Ipv4Prefix>;
+template class BasicRangeSet<Ipv6, Ipv6Prefix>;
+
+void IpSet::add(const Prefix& p) {
+  if (p.is_v4()) {
+    v4.add(p.v4());
+  } else {
+    v6.add(p.v6());
+  }
+}
+
+void IpSet::add(const IpSet& other) {
+  v4.add(other.v4);
+  v6.add(other.v6);
+}
+
+std::vector<Prefix> IpSet::to_prefixes() const {
+  std::vector<Prefix> out;
+  for (const auto& p : v4.to_prefixes()) {
+    out.emplace_back(p);
+  }
+  for (const auto& p : v6.to_prefixes()) {
+    out.emplace_back(p);
   }
   return out;
 }

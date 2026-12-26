@@ -5,18 +5,22 @@
 #include "core/base/crypto.hpp"
 #include "core/base/text.hpp"
 #include "core/dns/dns.hpp"
+#include "server/settings.hpp"
 
 namespace roommate::server {
 
-CatalogIndex CatalogIndex::build(const Catalog* catalog, std::vector<std::string>* rejected) {
+CatalogIndex CatalogIndex::build(const Catalog* catalog, std::vector<std::string>* rejected, bool ipv6) {
   CatalogIndex out;
   if (catalog != nullptr) {
     out.version_ = catalog->version;
     out.wire_.version = catalog->version;
     for (const auto& svc : catalog->services) {
-      core::RangeSet ps;
+      core::IpSet ps;
       for (const auto& p : svc.prefixes) {
-        if (p.len < 16 && !svc.reviewed) {
+        if (p.addr.is_v6() && !ipv6) {
+          continue;
+        }
+        if (p.len < (p.is_v4() ? widest_prefix : widest_prefix6) && !svc.reviewed) {
           if (rejected != nullptr) {
             rejected->push_back(svc.id);
           }
@@ -71,7 +75,7 @@ void CatalogIndex::update(Selection& s) const {
 }
 
 void CatalogIndex::refresh(Selection& s) const {
-  s.allowed = core::RangeSet{};
+  s.allowed = {};
   s.names.clear();
   for (const auto& id : s.services) {
     if (auto it = prefixes_.find(id); it != prefixes_.end()) {
@@ -86,10 +90,15 @@ void CatalogIndex::refresh(Selection& s) const {
 }
 
 std::vector<core::capsule::IpRange> CatalogIndex::routes(const Selection& s, core::Ipv4Prefix fake_range,
-                                                         core::Ipv4 gateway) const {
-  core::RangeSet r = s.allowed;
+                                                         core::Ipv4 gateway, bool ipv6) const {
+  core::IpSet r = s.allowed;
   r.add(fake_range);
   r.add(core::Ipv4Prefix{gateway, 32});
+  if (ipv6) {
+    r.add(fake_range6);
+  } else {
+    r.v6 = {};
+  }
   return core::capsule::to_ip_ranges(r);
 }
 

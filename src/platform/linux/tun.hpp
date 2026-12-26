@@ -19,12 +19,13 @@ struct Tun {
 core::Result<Tun> open_tun(const std::string& name);
 
 core::Status configure_link(const std::string& name, core::Ipv4Prefix addr, unsigned mtu);
+core::Status add_address(const std::string& name, core::Prefix addr);
 
-core::Status add_route(const std::string& name, core::Ipv4Prefix dst);
-core::Status del_route(const std::string& name, core::Ipv4Prefix dst);
+core::Status add_route(const std::string& name, core::Prefix dst);
+core::Status del_route(const std::string& name, core::Prefix dst);
 
-// Makes every IPv6 address outside the local networks unreachable, or undoes that. The tunnel carries
-// IPv4 only, so with all traffic in the tunnel IPv6 would go around it.
+// Makes every IPv6 address outside the local networks unreachable, or undoes that. For a tunnel that carries
+// IPv4 only: with all traffic in it, IPv6 would go around it.
 core::Status block_ipv6(bool on);
 
 struct RouteInfo {

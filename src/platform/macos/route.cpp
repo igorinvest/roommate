@@ -1,3 +1,4 @@
+#include <array>
 #include <atomic>
 #include <charconv>
 #include <cstring>
@@ -33,7 +34,8 @@ sockaddr_in in4(std::uint32_t v) {
   return sa;
 }
 
-sockaddr_in6 in6(const std::array<std::uint8_t, 16>& a) {
+sockaddr_in6 in6(core::Ipv6 addr) {
+  const auto a = addr.bytes();
   sockaddr_in6 sa{};
   sa.sin6_len = sizeof(sa);
   sa.sin6_family = AF_INET6;
@@ -105,19 +107,26 @@ void add_gateway(Message& m, const Gateway& gw) {
   }
 }
 
-core::Status change(int type, core::Ipv4Prefix p, const Gateway& gw) {
+core::Status change(int type, core::Prefix p, const Gateway& gw) {
   int flags = RTF_UP | RTF_STATIC;
   if (gw.addr) {
     flags |= RTF_GATEWAY;
   }
-  if (p.len == 32) {
+  const bool host = p == core::Prefix(p.addr);
+  if (host) {
     flags |= RTF_HOST;
   }
   Message m(type, flags);
-  m.add(RTA_DST, in4(p.network().value));
+  if (p.is_v4()) {
+    m.add(RTA_DST, in4(p.v4().network().value));
+  } else {
+    m.add(RTA_DST, in6(p.v6().network()));
+  }
   add_gateway(m, gw);
-  if (p.len != 32) {
-    m.add(RTA_NETMASK, in4(p.mask()));
+  if (!host && p.is_v4()) {
+    m.add(RTA_NETMASK, in4(p.v4().mask()));
+  } else if (!host) {
+    m.add(RTA_NETMASK, in6(core::Ipv6{p.v6().mask()}));
   }
   return send_only(m);
 }
@@ -178,21 +187,15 @@ core::Result<Gateway> route_get(core::Ipv4 dst, bool exact_default) {
   return fail(Errc::io);
 }
 
-core::Status route_add(core::Ipv4Prefix p, const Gateway& gw) { return change(RTM_ADD, p, gw); }
+core::Status route_add(core::Prefix p, const Gateway& gw) { return change(RTM_ADD, p, gw); }
 
-core::Status route_del(core::Ipv4Prefix p, const Gateway& gw) { return change(RTM_DELETE, p, gw); }
+core::Status route_del(core::Prefix p, const Gateway& gw) { return change(RTM_DELETE, p, gw); }
 
-core::Status route_reject6(const Ipv6Prefix& p, bool add) {
+core::Status route_reject6(core::Ipv6Prefix p, bool add) {
   Message m(add ? RTM_ADD : RTM_DELETE, RTF_UP | RTF_STATIC | RTF_REJECT | RTF_GATEWAY);
   m.add(RTA_DST, in6(p.addr));
-  std::array<std::uint8_t, 16> lo{};
-  lo[15] = 1;
-  m.add(RTA_GATEWAY, in6(lo));
-  std::array<std::uint8_t, 16> mask{};
-  for (std::uint8_t i = 0; i < p.len; ++i) {
-    mask[i / 8] = static_cast<std::uint8_t>(mask[i / 8] | (0x80u >> (i % 8)));
-  }
-  m.add(RTA_NETMASK, in6(mask));
+  m.add(RTA_GATEWAY, in6(core::Ipv6{1}));
+  m.add(RTA_NETMASK, in6(core::Ipv6{p.mask()}));
   auto st = send_only(m);
   if (add) {
     return st;

@@ -25,6 +25,7 @@ struct DnsProxySettings {
   std::uint16_t upstream_port = 53;
   core::Ipv4 gateway;
   core::Ipv4Prefix fake_range;
+  std::optional<core::Ipv6Prefix> fake_range6;
   unsigned timeout_ms = 2000;
   unsigned fake_idle_s = 3600;
   unsigned max_inflight = 64;
@@ -35,6 +36,8 @@ struct DnsClient {
   std::string user;
   core::Ipv4 ip;
   const Selection* selection = nullptr;
+  // Whether this client has IPv6; without it, it hears of no IPv6 addresses.
+  bool ipv6 = false;
 };
 
 struct DnsCounters {
@@ -55,8 +58,8 @@ public:
   DnsProxy& operator=(const DnsProxy&) = delete;
 
   void query(const DnsClient& client, const core::packet::Udp4& udp);
-  std::optional<FakePool::Hit> real_for(const std::string& user, core::Ipv4 fake);
-  std::optional<core::Ipv4> fake_for(const std::string& user, core::Ipv4 real);
+  std::optional<FakePool::Hit> real_for(const std::string& user, const core::Ip& fake);
+  std::optional<core::Ip> fake_for(const std::string& user, const core::Ip& real);
   bool has_fakes() const noexcept { return !fakes_.empty(); }
   void sweep();
   void cancel();

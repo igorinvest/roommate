@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -15,15 +14,10 @@ struct Gateway {
   unsigned ifindex = 0;
 };
 
-struct Ipv6Prefix {
-  std::array<std::uint8_t, 16> addr{};
-  std::uint8_t len = 0;
-};
-
 core::Result<Gateway> route_get(core::Ipv4 dst, bool exact_default);
-core::Status route_add(core::Ipv4Prefix p, const Gateway& gw);
-core::Status route_del(core::Ipv4Prefix p, const Gateway& gw);
-core::Status route_reject6(const Ipv6Prefix& p, bool add);
+core::Status route_add(core::Prefix p, const Gateway& gw);
+core::Status route_del(core::Prefix p, const Gateway& gw);
+core::Status route_reject6(core::Ipv6Prefix p, bool add);
 
 struct Utun {
   int fd = -1;
@@ -32,6 +26,7 @@ struct Utun {
 
 core::Result<Utun> open_utun();
 core::Status configure_utun(const std::string& name, core::Ipv4 addr, unsigned mtu);
+core::Status add_utun_address6(const std::string& name, core::Ipv6 addr);
 
 std::string gateway_line(const Gateway& gw);
 std::optional<Gateway> parse_gateway(const std::string& addr, const std::string& ifindex);

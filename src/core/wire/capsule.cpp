@@ -1,6 +1,6 @@
 #include "core/wire/capsule.hpp"
 
-#include <algorithm>
+#include <array>
 
 #include "core/base/crypto.hpp"
 
@@ -14,8 +14,13 @@ void put_varint(std::vector<std::uint8_t>& out, std::uint64_t v) {
   out.insert(out.end(), b.begin(), b.begin() + static_cast<std::ptrdiff_t>(*n));
 }
 
-void put_addr(std::vector<std::uint8_t>& out, const IpAddress& a) {
-  out.insert(out.end(), a.bytes.begin(), a.bytes.begin() + static_cast<std::ptrdiff_t>(a.size()));
+void put_addr(std::vector<std::uint8_t>& out, const Ip& a) {
+  const auto put = [&out](const auto& b) { out.insert(out.end(), b.begin(), b.end()); };
+  if (a.is_v4()) {
+    put(a.v4().bytes());
+  } else {
+    put(a.v6().bytes());
+  }
 }
 
 class Reader {
@@ -41,14 +46,17 @@ public:
     return v;
   }
 
-  Result<IpAddress> addr(std::uint8_t version) {
-    IpAddress a;
-    a.version = version;
-    if (in_.size() < a.size()) {
+  Result<Ip> addr(std::uint8_t version) {
+    const std::size_t size = version == 4 ? 4 : 16;
+    if (in_.size() < size) {
       return fail(Errc::malformed);
     }
-    std::copy_n(in_.begin(), a.size(), a.bytes.begin());
-    in_ = in_.subspan(a.size());
+    Ip a;
+    a.version = version;
+    for (const auto b : in_.first(size)) {
+      a.value = (a.value << 8) | b;
+    }
+    in_ = in_.subspan(size);
     return a;
   }
 
@@ -58,19 +66,6 @@ private:
 
 bool valid_version(std::uint8_t v) { return v == 4 || v == 6; }
 
-}
-
-IpAddress IpAddress::v4(Ipv4 a) noexcept {
-  IpAddress r;
-  r.version = 4;
-  auto b = a.bytes();
-  std::copy(b.begin(), b.end(), r.bytes.begin());
-  return r;
-}
-
-Ipv4 IpAddress::as_v4() const noexcept {
-  return Ipv4{(std::uint32_t{bytes[0]} << 24) | (std::uint32_t{bytes[1]} << 16) | (std::uint32_t{bytes[2]} << 8) |
-              bytes[3]};
 }
 
 Status validate(std::span<const std::uint8_t> msg) {
@@ -170,7 +165,7 @@ Result<std::vector<IpRange>> decode_route_advertisement(std::span<const std::uin
       return fail(Errc::malformed);
     }
     auto start = r.addr(*ver);
-    auto end = start ? r.addr(*ver) : Result<IpAddress>(fail(Errc::malformed));
+    auto end = start ? r.addr(*ver) : Result<Ip>(fail(Errc::malformed));
     auto proto = end ? r.u8() : Result<std::uint8_t>(fail(Errc::malformed));
     if (!proto || *end < *start) {
       return fail(Errc::malformed);
@@ -188,20 +183,28 @@ Result<std::vector<IpRange>> decode_route_advertisement(std::span<const std::uin
   return out;
 }
 
-std::vector<IpRange> to_ip_ranges(const RangeSet& s) {
+std::vector<IpRange> to_ip_ranges(const IpSet& s) {
   std::vector<IpRange> out;
-  out.reserve(s.ranges().size());
-  for (const auto& r : s.ranges()) {
-    out.push_back({IpAddress::v4(Ipv4{r.first}), IpAddress::v4(Ipv4{r.last}), 0});
+  out.reserve(s.v4.ranges().size() + s.v6.ranges().size());
+  for (const auto& r : s.v4.ranges()) {
+    out.push_back({Ipv4{r.first}, Ipv4{r.last}, 0});
+  }
+  for (const auto& r : s.v6.ranges()) {
+    out.push_back({Ipv6{r.first}, Ipv6{r.last}, 0});
   }
   return out;
 }
 
-RangeSet from_ip_ranges(std::span<const IpRange> r) {
-  RangeSet s;
+IpSet from_ip_ranges(std::span<const IpRange> r) {
+  IpSet s;
   for (const auto& x : r) {
-    if (x.start.version == 4 && x.end.version == 4 && x.protocol == 0) {
-      s.add(x.start.as_v4().value, x.end.as_v4().value);
+    if (x.protocol != 0) {
+      continue;
+    }
+    if (x.start.is_v4()) {
+      s.v4.add(x.start.v4().value, x.end.v4().value);
+    } else {
+      s.v6.add(x.start.value, x.end.value);
     }
   }
   return s;

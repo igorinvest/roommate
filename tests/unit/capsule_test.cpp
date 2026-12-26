@@ -6,10 +6,12 @@
 
 namespace cap = roommate::core::capsule;
 using roommate::core::Errc;
+using roommate::core::Ip;
 using roommate::core::Ipv4;
+using roommate::core::Ipv6;
 
 namespace {
-cap::IpAddress v4(const char* s) { return cap::IpAddress::v4(*Ipv4::parse(s)); }
+Ip v4(const char* s) { return *Ipv4::parse(s); }
 }
 
 TEST(Capsule, SeveralCapsulesInOneMessage) {
@@ -47,8 +49,7 @@ TEST(Capsule, AddressAssignRoundTrip) {
   std::vector<cap::AssignedAddress> in = {{0, v4("10.66.0.2"), 32}};
   cap::AssignedAddress six;
   six.request_id = 7;
-  six.addr.version = 6;
-  six.addr.bytes = {0xfd, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2};
+  six.addr = *Ipv6::parse("fd00::2");
   six.prefix_len = 128;
   in.push_back(six);
   std::vector<std::uint8_t> msg;

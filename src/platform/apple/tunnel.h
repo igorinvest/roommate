@@ -31,7 +31,9 @@ typedef struct {
   void (*write_packets)(void* context, const rm_packet* packets, size_t count);
   // Network settings for the tunnel as JSON:
   // {"address":"10.8.0.2","prefix":32,"mtu":1280,"dns":["10.8.0.1"],
-  //  "routes":[{"address":"0.0.0.0","prefix":0}]}
+  //  "routes":[{"address":"0.0.0.0","prefix":0}],"address6":"","routes6":[],"block_ipv6":true}
+  // address6 is empty when the server gives no IPv6. With block_ipv6 the tunnel must take all IPv6 all the
+  // same, so that it does not go around it; the client drops it.
   // Return 0 once they are applied (block until setTunnelNetworkSettings completes), non-zero on
   // failure.
   int (*apply_network)(void* context, const char* settings_json);

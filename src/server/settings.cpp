@@ -35,6 +35,9 @@ std::optional<SettingsProblem> check(const ServerSettings& settings) {
   if (settings.mtu < 576 || settings.mtu > 9000) {
     return SettingsProblem::mtu;
   }
+  if (settings.ipv6 && settings.mtu < min_mtu6) {
+    return SettingsProblem::mtu_for_ipv6;
+  }
   if (settings.websocket) {
     if (auto problem = check_websocket(settings)) {
       return problem;

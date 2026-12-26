@@ -215,9 +215,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         v4.includedRoutes = routes
         settings.ipv4Settings = v4
 
-        if net.capture_ipv6 {
-            let v6 = NEIPv6Settings(addresses: ["fd00:726d::2"], networkPrefixLengths: [128])
+        if net.block_ipv6 {
+            let v6 = NEIPv6Settings(addresses: [net.address6.isEmpty ? "fd00:726d::2" : net.address6],
+                                    networkPrefixLengths: [128])
             v6.includedRoutes = [NEIPv6Route.default()]
+            settings.ipv6Settings = v6
+        } else if !net.address6.isEmpty {
+            // iOS ignores an address with a longer prefix than 120.
+            let v6 = NEIPv6Settings(addresses: [net.address6], networkPrefixLengths: [120])
+            v6.includedRoutes = net.routes6.map {
+                NEIPv6Route(destinationAddress: $0.address, networkPrefixLength: NSNumber(value: $0.prefix))
+            }
             settings.ipv6Settings = v6
         }
         if !net.dns.isEmpty {
@@ -338,7 +346,9 @@ private struct NetworkJSON: Decodable {
     let mtu: Int
     let dns: [String]
     let routes: [Route]
-    let capture_ipv6: Bool
+    let address6: String
+    let routes6: [Route]
+    let block_ipv6: Bool
 }
 
 private struct StatusJSON: Decodable {

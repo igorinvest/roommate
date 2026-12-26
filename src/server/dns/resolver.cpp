@@ -30,11 +30,26 @@ Resolver::Resolver(core::Loop& loop, std::optional<core::Endpoint> upstream, std
 
 Resolver::~Resolver() = default;
 
-void Resolver::lookup(const std::string& name, Done done) {
+void Resolver::lookup(const std::string& name, bool ipv6, Done done) {
+  if (!ipv6) {
+    start(name, core::dns::type_a, std::move(done));
+    return;
+  }
+  start(name, core::dns::type_a, [this, name, done = std::move(done)](std::optional<core::Ip> found) {
+    if (found) {
+      done(found);
+    } else {
+      start(name, core::dns::type_aaaa, done);
+    }
+  });
+}
+
+void Resolver::start(const std::string& name, std::uint16_t type, Done done) {
   const auto key = next_++;
   auto owned = std::make_unique<Pending>(loop_);
   auto& p = *owned;
   p.question.name = name;
+  p.question.type = type;
   p.done = std::move(done);
   core::crypto::random_bytes(std::span(reinterpret_cast<std::uint8_t*>(&p.id), sizeof(p.id)));
   pending_.emplace(key, std::move(owned));
@@ -83,7 +98,7 @@ void Resolver::ask(Pending& p) {
   }
 }
 
-void Resolver::finish(std::uint64_t key, std::optional<core::Ipv4> found) {
+void Resolver::finish(std::uint64_t key, std::optional<core::Ip> found) {
   auto it = pending_.find(key);
   if (it == pending_.end()) {
     return;

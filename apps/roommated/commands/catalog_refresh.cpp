@@ -24,7 +24,7 @@ namespace {
 using roommate::admin::ApplyState;
 using roommate::admin::RefreshDoc;
 using roommate::admin::RefreshResult;
-using roommate::core::Ipv4Prefix;
+using roommate::core::Prefix;
 
 constexpr double max_change = 0.5;
 constexpr const char* held_back = "change held back (run 'roommated catalog refresh --accept' to take it)";
@@ -47,6 +47,9 @@ public:
 
   // Puts what the service has now into `entry`, which holds what it had before.
   RefreshResult ranges(const CatalogFile::Service& svc, RangesEntry& entry) {
+    if (!cfg_.server.ipv6) {
+      std::erase_if(entry.prefixes, [](const Prefix& p) { return p.addr.is_v6(); });
+    }
     const auto keep = [&](RefreshResult result, const std::string& why) {
       warn(svc.id, why + (entry.prefixes.empty()
                               ? ", no previous ranges; only manual prefixes apply"
@@ -112,12 +115,12 @@ private:
     return client_size(catalog_, trial) <= max_client_size;
   }
 
-  std::optional<std::vector<Ipv4Prefix>> download_ranges(const CatalogFile::Service& svc) {
+  std::optional<std::vector<Prefix>> download_ranges(const CatalogFile::Service& svc) {
     std::vector<std::string> urls = svc.ranges_urls;
     for (auto asn : svc.asns) {
       urls.push_back(replace_all(cfg_.ripe_url, "{asn}", std::to_string(asn)));
     }
-    std::vector<Ipv4Prefix> out;
+    std::vector<Prefix> out;
     for (const auto& url : urls) {
       std::string error;
       const auto body = https_get(url, cfg_.sources_ca, error);
@@ -125,9 +128,9 @@ private:
         warn(svc.id, url + ": " + error);
         return std::nullopt;
       }
-      const auto ps = extract_prefixes(*body);
+      const auto ps = extract_prefixes(*body, cfg_.server.ipv6);
       if (ps.empty()) {
-        warn(svc.id, url + ": no IPv4 ranges in the response");
+        warn(svc.id, url + ": no address ranges in the response");
         return std::nullopt;
       }
       out.insert(out.end(), ps.begin(), ps.end());

@@ -261,6 +261,20 @@ TEST(ServerConfig, SyntaxErrorsGiveTheLine) {
   EXPECT_EQ(c.error().where, "line 2");
 }
 
+TEST(ServerConfig, Ipv6IsOffUntilAskedForAndNeedsItsSmallestPacket) {
+  const auto off = parse_config(base + ws_on, "s");
+  ASSERT_TRUE(off);
+  EXPECT_FALSE(off->server.ipv6);
+  const auto on = parse_config(base + "ipv6 = true\n" + ws_on, "s");
+  ASSERT_TRUE(on) << on.error().text();
+  EXPECT_TRUE(on->server.ipv6);
+  EXPECT_FALSE(parse_config(base + "ipv6 = \"yes\"\n" + ws_on, "s"));
+  const auto small = parse_config(base + "ipv6 = true\nmtu = 1279\n" + ws_on, "s");
+  ASSERT_FALSE(small);
+  EXPECT_NE(small.error().text().find("tunnel.mtu"), std::string::npos) << small.error().text();
+  EXPECT_TRUE(parse_config(base + "mtu = 1279\n" + ws_on, "s"));
+}
+
 TEST(ServerConfig, KeyTableIsComplete) {
   EXPECT_NE(find_key("tunnel.pool"), nullptr);
   EXPECT_NE(find_key("quic.public_port"), nullptr);

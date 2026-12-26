@@ -26,7 +26,10 @@ constexpr std::uint16_t dns_port = 53;
 
 core::Status PacketPath::open() {
   const auto& settings = server_.settings();
-  const TunRequest request{settings.tun_name, core::Ipv4Prefix{settings.gateway(), settings.pool.len}, settings.mtu};
+  const TunRequest request{settings.tun_name, core::Ipv4Prefix{settings.gateway(), settings.pool.len},
+                           settings.ipv6 ? std::optional(core::Ipv6Prefix{address6(settings.gateway()), pool6.len})
+                                         : std::nullopt,
+                           settings.mtu};
   auto fd = server_.hooks().net->open_tun(request);
   if (!fd) {
     server_.log(Level::error, Event::setup_failed, {{Field::code, fd.error()}});
@@ -51,9 +54,11 @@ void PacketPath::close() {
 }
 
 void PacketPath::from_client(Session& s, std::span<const std::uint8_t> pkt) {
-  const auto src = packet::src_v4(pkt);
-  const auto dst = packet::dst_v4(pkt);
-  if (!src || !dst || *src != s.ip || fd_ < 0) {
+  const auto src = packet::src(pkt);
+  const auto dst = packet::dst(pkt);
+  // A client can send IPv6 whatever it was told.
+  const bool own = src && (src->is_v4() ? *src == s.ip : s.ipv6 && *src == address6(s.ip));
+  if (!own || !dst || fd_ < 0) {
     server_.counters().dropped.add();
     return;
   }
@@ -67,7 +72,7 @@ void PacketPath::from_client(Session& s, std::span<const std::uint8_t> pkt) {
     // An app may remember an address from before a restart: it must look the name up again now, not
     // wait for an answer that never comes.
     if (server_.rules().placeholder(*dst)) {
-      if (const auto refusal = packet::refusal_v4(pkt); !refusal.empty()) {
+      if (const auto refusal = packet::refusal(pkt); !refusal.empty()) {
         (void)s.tunnel->send_packet(refusal);
       }
     }
@@ -80,7 +85,10 @@ void PacketPath::from_client(Session& s, std::span<const std::uint8_t> pkt) {
     }
     std::copy(pkt.begin(), pkt.end(), rewrite_buffer_.begin());
     const auto rewritten = std::span(rewrite_buffer_).first(pkt.size());
-    packet::set_dst_v4(rewritten, *real);
+    if (!packet::set_dst(rewritten, *real)) {
+      server_.counters().dropped_policy.add();
+      return;
+    }
     pkt = rewritten;
   }
   if (!server_.rules().packet(pkt)) {
@@ -97,7 +105,7 @@ void PacketPath::to_gateway(Session& s, std::span<const std::uint8_t> pkt) {
     server_.counters().dropped_policy.add();
     return;
   }
-  server_.dns().query(DnsClient{s.id, s.user_id, s.ip, &s.selection}, *udp);
+  server_.dns().query(DnsClient{s.id, s.user_id, s.ip, &s.selection, s.ipv6}, *udp);
 }
 
 void PacketPath::to_internet(std::span<const std::uint8_t> pkt) {
@@ -129,8 +137,8 @@ void PacketPath::on_readable(int status) {
 void PacketPath::from_internet(std::span<std::uint8_t> pkt) {
   server_.counters().tun_packets_in.add();
   server_.counters().tun_bytes_in.add(pkt.size());
-  const auto src = packet::src_v4(pkt);
-  const auto dst = packet::dst_v4(pkt);
+  const auto src = packet::src(pkt);
+  const auto dst = packet::dst(pkt);
   Session* s = dst ? server_.sessions().find(*dst) : nullptr;
   if (s == nullptr) {
     server_.counters().dropped.add();
@@ -139,7 +147,7 @@ void PacketPath::from_internet(std::span<std::uint8_t> pkt) {
   // The app knows the website by its placeholder address: the answer must come from there.
   if (server_.routing().listed() && server_.dns().has_fakes() && src && !s->selection.allowed.contains(*src)) {
     if (const auto placeholder = server_.dns().fake_for(s->user_id, *src)) {
-      packet::set_src_v4(pkt, *placeholder);
+      packet::set_src(pkt, *placeholder);
     }
   }
   if (!s->tunnel->send_packet(pkt)) {

@@ -1,3 +1,5 @@
+#include <algorithm>
+
 #include <gtest/gtest.h>
 
 #include "server/policy/catalog_index.hpp"
@@ -105,13 +107,41 @@ TEST(CatalogIndex, RoutesAddTheFakeRangeAndGateway) {
   const auto idx = CatalogIndex::build(&cat);
   Selection s;
   idx.choose(s, {"video"});
-  const auto routes = idx.routes(s, P("198.18.0.0/15"), A("10.66.0.1"));
+  const auto routes = idx.routes(s, P("198.18.0.0/15"), A("10.66.0.1"), false);
   RangeSet back;
   for (const auto& r : routes) {
-    back.add(r.start.as_v4().value, r.end.as_v4().value);
+    back.add(r.start.v4().value, r.end.v4().value);
   }
   EXPECT_TRUE(back.contains(A("10.1.0.1")));
   EXPECT_TRUE(back.contains(A("198.19.255.1")));
   EXPECT_TRUE(back.contains(A("10.66.0.1")));
   EXPECT_FALSE(back.contains(A("10.66.0.2")));
+}
+
+TEST(CatalogIndex, Ipv6RangesStayOutUnlessIpv6IsOn) {
+  auto cat = sample();
+  cat.services[0].prefixes.emplace_back(*Ipv6Prefix::parse("2600:1::/32"));
+  cat.services[0].prefixes.emplace_back(*Ipv6Prefix::parse("2600::/19"));
+  const Ip site = *Ipv6::parse("2600:1::5");
+  Selection s;
+  const auto off = CatalogIndex::build(&cat);
+  off.choose(s, {"video"});
+  EXPECT_FALSE(s.allowed.contains(site));
+  for (const auto& p : off.wire().services[0].prefixes) {
+    EXPECT_EQ(p.find(':'), std::string::npos) << p;
+  }
+
+  std::vector<std::string> rejected;
+  const auto on = CatalogIndex::build(&cat, &rejected, true);
+  EXPECT_NE(std::ranges::find(rejected, "video"), rejected.end()) << "too wide without a review";
+  on.choose(s, {"video"});
+  EXPECT_TRUE(s.allowed.contains(site));
+  EXPECT_FALSE(s.allowed.contains(*Ipv6::parse("2600:2::5")));
+  // A client without IPv6 is given no IPv6 routes, whatever the server has.
+  const auto six = [&](bool ipv6) {
+    const auto routes = on.routes(s, P("198.18.0.0/15"), A("10.66.0.1"), ipv6);
+    return std::ranges::count_if(routes, [](const auto& r) { return r.start.is_v6() || r.end.is_v6(); });
+  };
+  EXPECT_EQ(six(false), 0);
+  EXPECT_GT(six(true), 0);
 }

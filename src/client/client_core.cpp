@@ -141,6 +141,7 @@ void ClientCore::connect() {
   keepalive_.stop();
   if (!device_.opened()) {
     address_.reset();
+    address6_.reset();
     routes_.reset();
   }
   status(attempt_ == 0 ? ClientState::connecting : ClientState::reconnecting);
@@ -430,12 +431,15 @@ void ClientCore::on_message(const proto::CatalogReply& m) {
 // ---- The device
 
 void ClientCore::on_address(const std::vector<core::capsule::AssignedAddress>& addresses) {
-  const auto v4 = std::find_if(addresses.begin(), addresses.end(), [](const auto& a) { return a.addr.version == 4; });
+  const auto v4 = std::find_if(addresses.begin(), addresses.end(), [](const auto& a) { return a.addr.is_v4(); });
+  const auto v6 = std::find_if(addresses.begin(), addresses.end(), [](const auto& a) { return a.addr.is_v6(); });
   if (v4 != addresses.end()) {
-    address_ = v4->addr.as_v4();
+    address_ = v4->addr.v4();
+    address6_ = v6 != addresses.end() ? std::optional(v6->addr.v6()) : std::nullopt;
   }
-  if (device_.address() && address_ && *address_ != *device_.address()) {
+  if (device_.address() && address_ && (*address_ != *device_.address() || address6_ != device_.address6())) {
     bring_down();
+    routes_.reset();  // the new ones come next
   }
   // A new session, as after a restart of the server, with the address from before: the device stays as it is.
   if (new_session_ && device_.opened() && v4 != addresses.end()) {
@@ -474,6 +478,7 @@ core::Status ClientCore::bring_up() {
   }
   TunnelConfig config;
   config.address = *address_;
+  config.address6 = address6_;
   config.mtu = mtu_;
   config.dns = start_dns();
   config.routes = settings_.route_override.empty() ? *routes_ : settings_.route_override;

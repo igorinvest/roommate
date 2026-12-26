@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <charconv>
+#include <cstring>
 #include <fstream>
 #include <set>
 #include <sstream>
@@ -23,8 +24,37 @@ sockaddr_in address(const std::string& ip, std::uint16_t port) {
   return sa;
 }
 
-Socket udp_socket(int timeout_s) {
-  Socket s(socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0));
+AnyAddress any_address(const std::string& ip, std::uint16_t port) {
+  AnyAddress out;
+  if (ip.find(':') == std::string::npos) {
+    const auto v4 = address(ip, port);
+    std::memcpy(&out.data, &v4, sizeof(v4));
+    out.size = sizeof(v4);
+    return out;
+  }
+  sockaddr_in6 v6{};
+  v6.sin6_family = AF_INET6;
+  v6.sin6_port = htons(port);
+  if (inet_pton(AF_INET6, ip.c_str(), &v6.sin6_addr) != 1) {
+    throw std::invalid_argument("not an address: " + ip);
+  }
+  std::memcpy(&out.data, &v6, sizeof(v6));
+  out.size = sizeof(v6);
+  return out;
+}
+
+std::string AnyAddress::ip() const {
+  char text[INET6_ADDRSTRLEN] = {};
+  if (family() == AF_INET6) {
+    inet_ntop(AF_INET6, &reinterpret_cast<const sockaddr_in6*>(&data)->sin6_addr, text, sizeof(text));
+  } else {
+    inet_ntop(AF_INET, &reinterpret_cast<const sockaddr_in*>(&data)->sin_addr, text, sizeof(text));
+  }
+  return text;
+}
+
+Socket udp_socket(int timeout_s, int family) {
+  Socket s(socket(family, SOCK_DGRAM | SOCK_CLOEXEC, 0));
   if (s.fd() < 0) {
     throw std::system_error(errno, std::generic_category(), "socket");
   }
@@ -34,12 +64,12 @@ Socket udp_socket(int timeout_s) {
 }
 
 Socket tcp_connect(const std::string& ip, std::uint16_t port, int timeout_s) {
-  const auto sa = address(ip, port);
-  Socket s(socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0));
+  const auto sa = any_address(ip, port);
+  Socket s(socket(sa.family(), SOCK_STREAM | SOCK_CLOEXEC, 0));
   const int flags = fcntl(s.fd(), F_GETFL);
   fcntl(s.fd(), F_SETFL, flags | O_NONBLOCK);
   int error = 0;
-  if (connect(s.fd(), reinterpret_cast<const sockaddr*>(&sa), sizeof(sa)) != 0) {
+  if (connect(s.fd(), sa.get(), sa.size) != 0) {
     error = errno;
     if (error == EINPROGRESS) {
       pollfd p{s.fd(), POLLOUT, 0};
@@ -70,7 +100,7 @@ Bytes read_file(const std::string& path) {
   return {text.begin(), text.end()};
 }
 
-int resolve(const std::string& name, std::string server) {
+int resolve(const std::string& name, std::string server, std::uint16_t asked) {
   if (server.empty()) {
     std::ifstream conf("/etc/resolv.conf");
     for (std::string line; server.empty() && std::getline(conf, line);) {
@@ -92,7 +122,7 @@ int resolve(const std::string& name, std::string server) {
     query.insert(query.end(), label.begin(), label.end());
   }
   query.push_back(0);
-  put16(query, 1);
+  put16(query, asked);
   put16(query, 1);
 
   const auto s = udp_socket(3);
@@ -135,6 +165,10 @@ int resolve(const std::string& name, std::string server) {
       char ip[INET_ADDRSTRLEN] = {};
       inet_ntop(AF_INET, data.data(), ip, sizeof(ip));
       found += (found.empty() ? "" : " ") + std::string(ip);
+    } else if (type == 28 && data.size() == 16) {
+      char ip[INET6_ADDRSTRLEN] = {};
+      inet_ntop(AF_INET6, data.data(), ip, sizeof(ip));
+      found += (found.empty() ? "" : " ") + std::string(ip);
     }
   }
   if (found.empty()) {
@@ -152,8 +186,8 @@ int udp_probe(const std::string& ip, std::uint16_t port, std::uint32_t count, st
   if (size < 4) {
     throw std::invalid_argument("size must be at least 4");
   }
-  const auto s = udp_socket(2);
-  const auto to = address(ip, port);
+  const auto to = any_address(ip, port);
+  const auto s = udp_socket(2, to.family());
   std::set<std::uint32_t> got;
   for (std::uint32_t first = 0; first < count; first += burst) {
     const auto end = std::min(first + burst, count);
@@ -162,7 +196,7 @@ int udp_probe(const std::string& ip, std::uint16_t port, std::uint32_t count, st
       Bytes d(size, 'x');
       const auto wire = htonl(i);
       std::copy_n(reinterpret_cast<const std::uint8_t*>(&wire), 4, d.begin());
-      sendto(s.fd(), d.data(), d.size(), 0, reinterpret_cast<const sockaddr*>(&to), sizeof(to));
+      sendto(s.fd(), d.data(), d.size(), 0, to.get(), to.size);
       missing.insert(i);
     }
     Bytes buf(65535);

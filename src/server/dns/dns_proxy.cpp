@@ -39,7 +39,7 @@ void DnsProxy::query(const DnsClient& client, const core::packet::Udp4& udp) {
     reply(client, *q, udp.src_port, Rcode::refused, {});
     return;
   }
-  if (q->question.type != core::dns::type_a) {
+  if (q->question.type != core::dns::type_a && !(client.ipv6 && q->question.type == core::dns::type_aaaa)) {
     reply(client, *q, udp.src_port, Rcode::noerror, {});
     return;
   }
@@ -100,7 +100,7 @@ void DnsProxy::done(std::uint64_t key, const std::optional<core::dns::Answer>& a
       reply(*client, p.query, p.port, Rcode::servfail, {});
     } else {
       std::vector<core::dns::Record> out;
-      auto& pool = fakes_.try_emplace(client->user, settings_.fake_range).first->second;
+      auto& pool = fakes_.try_emplace(client->user, settings_.fake_range, settings_.fake_range6).first->second;
       for (const auto& r : answer->records) {
         const auto ttl = std::min<std::uint32_t>(r.ttl, 300);
         if (client->selection->allowed.contains(r.addr)) {
@@ -132,12 +132,12 @@ void DnsProxy::reply(const DnsClient& client, const core::dns::Query& q, std::ui
   send_(client.ip, core::packet::build_udp_v4(settings_.gateway, 53, client.ip, port, payload));
 }
 
-std::optional<FakePool::Hit> DnsProxy::real_for(const std::string& user, core::Ipv4 fake) {
+std::optional<FakePool::Hit> DnsProxy::real_for(const std::string& user, const core::Ip& fake) {
   auto pool = fakes_.find(user);
   return pool == fakes_.end() ? std::nullopt : pool->second.real_for(fake, loop_.now());
 }
 
-std::optional<core::Ipv4> DnsProxy::fake_for(const std::string& user, core::Ipv4 real) {
+std::optional<core::Ip> DnsProxy::fake_for(const std::string& user, const core::Ip& real) {
   auto pool = fakes_.find(user);
   return pool == fakes_.end() ? std::nullopt : pool->second.fake_for(real, loop_.now());
 }

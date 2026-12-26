@@ -16,6 +16,17 @@
 
 namespace roommate::server {
 
+// Private IPv6 ranges inside the tunnel, where nothing else is: the clients' addresses, and the placeholders for
+// listed names. An address in them ends in the IPv4 address, or the number, it belongs to.
+inline constexpr core::Ipv6Prefix pool6{core::Ipv6{core::uint128{0xfd726f6f6d6d6174} << 64}, 64};
+inline constexpr core::Ipv6Prefix fake_range6{core::Ipv6{core::uint128{0xfd726f6f6d6d6175} << 64}, 64};
+// The IPv6 address of the client that has this IPv4 address, and the other way round.
+constexpr core::Ipv6 address6(core::Ipv4 a) noexcept { return core::Ipv6{pool6.addr.value | a.value}; }
+constexpr core::Ipv4 address4(core::Ipv6 a) noexcept { return core::Ipv4{static_cast<std::uint32_t>(a.value)}; }
+
+// Smaller packets are not allowed in IPv6.
+inline constexpr unsigned min_mtu6 = 1280;
+
 enum class RoutingMode : std::uint8_t { full, listed };
 
 struct QuicEndpoint {
@@ -97,6 +108,8 @@ struct ServerSettings {
   std::string tun_name = "roommated0";
   core::Ipv4Prefix pool{};
   unsigned mtu = 1280;
+  // Whether clients get IPv6 through the VPN, when this machine has it.
+  bool ipv6 = false;
   std::vector<core::Ipv4> dns;
   std::optional<WebSocketSettings> websocket;
   unsigned max_backpressure = 4 * 1024 * 1024;
@@ -127,6 +140,7 @@ enum class SettingsProblem : std::uint8_t {
   tun_name,
   pool,
   mtu,
+  mtu_for_ipv6,
   websocket_path,
   websocket_tls_on_unix_socket,
   websocket_and_reality_share_a_port,

@@ -5,6 +5,7 @@
 #include <thread>
 
 #include "commands/json_out.hpp"
+#include "core/io/address.hpp"
 #include "exit_codes.hpp"
 #include "machine/ports.hpp"
 #include "net_client.hpp"
@@ -114,6 +115,11 @@ int self_test(const DaemonConfig& cfg, const std::vector<User>& users, std::chro
       bound = roommate::app::udp_bound(port);
     }
     line(bound, "QUIC on UDP port " + std::to_string(port) + (bound ? "" : ": nothing listens there"));
+  }
+  if (set.ipv6) {
+    out(roommate::core::has_ipv6()
+            ? "ok    this server has IPv6, and devices get it too"
+            : "WARN  tunnel.ipv6 is on, but this server has no public IPv6 address or no route: devices get IPv4 only");
   }
   if (!set.reality) {
     return problems;

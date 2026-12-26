@@ -19,6 +19,7 @@ namespace roommate::server {
 struct TunRequest {
   std::string name;
   core::Ipv4Prefix addr;
+  std::optional<core::Ipv6Prefix> addr6;  // when clients may have IPv6
   unsigned mtu = 1280;
 };
 
@@ -27,6 +28,8 @@ public:
   virtual ~NetSetup() = default;
   virtual core::Result<int> open_tun(const TunRequest& req) = 0;
   virtual void close_tun(int fd) = 0;
+  // Whether IPv6 works now: this machine has it, and so does the open tunnel interface.
+  virtual bool ipv6() { return false; }
 };
 
 struct UserRecord {
@@ -48,7 +51,7 @@ struct CatalogService {
   std::string id;
   std::string name;
   std::vector<std::string> domains;
-  std::vector<core::Ipv4Prefix> prefixes;
+  std::vector<core::Prefix> prefixes;
   bool reviewed = false;
   bool selected = true;
 };

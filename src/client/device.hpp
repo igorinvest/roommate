@@ -41,6 +41,7 @@ public:
   bool opened() const noexcept { return opened_; }
   // The address set by configure(); nothing before that.
   const std::optional<core::Ipv4>& address() const noexcept { return address_; }
+  const std::optional<core::Ipv6>& address6() const noexcept { return address6_; }
 
 private:
   std::string name() const;
@@ -51,6 +52,7 @@ private:
   OnPacket on_packet_;
   bool opened_ = false;
   std::optional<core::Ipv4> address_;
+  std::optional<core::Ipv6> address6_;
   // One of the two: a file to read packets from, or the system's flow.
   int fd_ = -1;
   std::unique_ptr<core::Poll> poll_;

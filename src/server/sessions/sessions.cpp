@@ -24,9 +24,13 @@ Session* Sessions::find(const core::auth::SessionId& id) {
   return it != by_ip_.end() ? it->second.get() : nullptr;
 }
 
-Session* Sessions::find(core::Ipv4 ip) {
-  auto it = by_ip_.find(ip.value);
-  return it != by_ip_.end() ? it->second.get() : nullptr;
+Session* Sessions::find(const core::Ip& ip) {
+  const auto v4 = ip.is_v4() ? ip.v4() : address4(ip.v6());
+  auto it = by_ip_.find(v4.value);
+  if (it == by_ip_.end() || (ip.is_v6() && (!it->second->ipv6 || ip != address6(v4)))) {
+    return nullptr;
+  }
+  return it->second.get();
 }
 
 bool Sessions::make_room(const UserRecord& user) {

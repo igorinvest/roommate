@@ -45,7 +45,7 @@ public:
   struct Tcp;
 
 private:
-  void open_socket(core::StreamId id, core::Endpoint dst);
+  void open_socket(core::StreamId id, const core::Destination& dst);
   void give_up(core::StreamId id, StreamRefusal why);
   void on_data(core::StreamId id, std::span<const std::uint8_t> data);
   void on_fin(core::StreamId id);

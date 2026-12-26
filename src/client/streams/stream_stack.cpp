@@ -1,12 +1,12 @@
 #include "client/streams/stream_stack.hpp"
 
 #include <algorithm>
-#include <cstdio>
 #include <cstring>
+#include <optional>
 
 extern "C" {
 #include "lwip/init.h"
-#include "lwip/ip4.h"
+#include "lwip/ip.h"
 #include "lwip/netif.h"
 #include "lwip/pbuf.h"
 #include "lwip/priv/tcp_priv.h"
@@ -15,6 +15,7 @@ extern "C" {
 }
 
 #include "client/streams/lwip_callbacks.hpp"
+#include "core/wire/packet.hpp"
 
 namespace roommate::client {
 
@@ -30,6 +31,60 @@ constexpr auto handshake_limit = std::chrono::seconds(30);
 std::uint16_t be16(const std::uint8_t* p) { return static_cast<std::uint16_t>((p[0] << 8) | p[1]); }
 std::uint32_t be32(const std::uint8_t* p) {
   return (std::uint32_t{p[0]} << 24) | (std::uint32_t{p[1]} << 16) | (std::uint32_t{p[2]} << 8) | p[3];
+}
+
+ip_addr_t to_lwip(const core::Ip& a) {
+  ip_addr_t out;
+  if (a.is_v4()) {
+    IP_SET_TYPE_VAL(out, IPADDR_TYPE_V4);
+    ip4_addr_set_u32(ip_2_ip4(&out), lwip_htonl(a.v4().value));
+  } else {
+    const auto b = a.v6().bytes();
+    IP_SET_TYPE_VAL(out, IPADDR_TYPE_V6);
+    std::memcpy(ip_2_ip6(&out)->addr, b.data(), b.size());
+    ip6_addr_clear_zone(ip_2_ip6(&out));
+  }
+  return out;
+}
+
+core::Ip from_lwip(const ip_addr_t& a) {
+  if (IP_IS_V4_VAL(a)) {
+    return core::Ipv4{lwip_ntohl(ip4_addr_get_u32(ip_2_ip4(&a)))};
+  }
+  std::array<std::uint8_t, 16> b{};
+  std::memcpy(b.data(), ip_2_ip6(&a)->addr, b.size());
+  return core::Ipv6::from_bytes(b);
+}
+
+// Where the TCP segment of an IP packet is.
+struct Segment {
+  std::size_t at = 0;
+  std::size_t end = 0;
+};
+
+bool is_tcp(std::span<const std::uint8_t> p) {
+  if (p.size() >= 20 && (p[0] >> 4) == 4) {
+    return p[9] == core::packet::proto_tcp;
+  }
+  const auto payload = core::packet::payload_v6(p);
+  return payload && payload->protocol == core::packet::proto_tcp;
+}
+
+// Empty for a malformed or fragmented one.
+std::optional<Segment> segment(std::span<const std::uint8_t> p) {
+  Segment s;
+  if ((p[0] >> 4) == 4) {
+    s = {(p[0] & 0x0f) * 4u, be16(p.data() + 2)};
+    if (s.at < 20 || (be16(p.data() + 6) & 0x3fff) != 0) {
+      return std::nullopt;
+    }
+  } else {
+    s = {core::packet::payload_v6(p)->at, 40u + be16(p.data() + 4)};
+    if (s.at != 40) {
+      return std::nullopt;
+    }
+  }
+  return s.end <= p.size() && s.end >= s.at + 20 ? std::optional(s) : std::nullopt;
 }
 
 bool g_lwip_ready = false;
@@ -100,21 +155,22 @@ bool StreamStack::start(unsigned mtu) {
   IP4_ADDR(&addr, 10, 255, 255, 254);
   IP4_ADDR(&mask, 255, 255, 255, 255);
   ip4_addr_set_zero(&gw);
-  if (netif_add(netif_.get(), &addr, &mask, &gw, this, netif_init_cb, ip4_input) == nullptr) {
+  if (netif_add(netif_.get(), &addr, &mask, &gw, this, netif_init_cb, ip_input) == nullptr) {
     netif_.reset();
     return false;
   }
   netif_->output = &Lwip::output;
+  netif_->output_ip6 = &Lwip::output6;
   netif_->mtu = static_cast<u16_t>(mtu);
   netif_set_default(netif_.get());
   netif_set_link_up(netif_.get());
   netif_set_up(netif_.get());
 
-  tcp_pcb* l = tcp_new();
+  tcp_pcb* l = tcp_new_ip_type(IPADDR_TYPE_ANY);
   if (l == nullptr) {
     return false;
   }
-  if (tcp_bind(l, IP_ADDR_ANY, 0) != ERR_OK) {
+  if (tcp_bind(l, IP_ANY_TYPE, 0) != ERR_OK) {
     tcp_abort(l);
     return false;
   }
@@ -154,20 +210,18 @@ StreamStack::~StreamStack() {
 }
 
 bool StreamStack::input(std::span<const std::uint8_t> packet) {
-  const auto* p = packet.data();
-  if (packet.size() < 20 || (p[0] >> 4) != 4 || p[9] != 6) {
+  if (!is_tcp(packet)) {
     return false;
   }
-  const std::size_t ihl = (p[0] & 0x0f) * 4u;
-  const std::size_t total = be16(p + 2);
-  if (ihl < 20 || total > packet.size() || total < ihl + 20 || (be16(p + 6) & 0x3fff) != 0) {
+  const auto tcp = segment(packet);
+  if (!tcp) {
     return true;  // malformed or fragmented TCP: dropped, never sent raw
   }
-  packet = packet.first(total);
-  const auto* t = p + ihl;
+  packet = packet.first(tcp->end);
+  const auto* t = packet.data() + tcp->at;
   Key key;
-  std::memcpy(&key.src, p + 12, 4);
-  std::memcpy(&key.dst, p + 16, 4);
+  key.src = *core::packet::src(packet);
+  key.dst = *core::packet::dst(packet);
   key.sport = be16(t);
   key.dport = be16(t + 2);
   const std::uint8_t flags = t[13];
@@ -212,9 +266,7 @@ bool StreamStack::input(std::span<const std::uint8_t> packet) {
     return true;
   }
   f->syn.assign(packet.begin(), packet.end());
-  char authority[32];
-  std::snprintf(authority, sizeof authority, "%u.%u.%u.%u:%u", p[16], p[17], p[18], p[19], key.dport);
-  auto id = carrier_->open(authority);
+  auto id = carrier_->open(core::Destination{key.dst, key.dport}.str());
   if (!id) {
     ++refused_;
     refuse_syn(*f);
@@ -246,10 +298,8 @@ void StreamStack::feed(std::span<const std::uint8_t> packet) {
 }
 
 void StreamStack::refuse_syn(const Flow& f) {
-  ip_addr_t local;
-  ip_addr_t remote;
-  ip4_addr_set_u32(ip_2_ip4(&local), f.key.dst);
-  ip4_addr_set_u32(ip_2_ip4(&remote), f.key.src);
+  const ip_addr_t local = to_lwip(f.key.dst);
+  const ip_addr_t remote = to_lwip(f.key.src);
   tcp_rst_netif(netif_.get(), 0, f.syn_seq + 1, &local, &remote, f.key.dport, f.key.sport);
 }
 
@@ -371,11 +421,13 @@ namespace {
 
 // lwIP keeps a closed connection for two minutes, for stray packets of a real network, and would refuse a new
 // one from the same port. The app has started that new one, so the old one is over (RFC 1122, 4.2.2.13).
-void forget_closed(std::uint32_t src, std::uint32_t dst, std::uint16_t sport, std::uint16_t dport) {
+void forget_closed(const StreamStack::Key& key) {
+  const ip_addr_t app = to_lwip(key.src);
+  const ip_addr_t site = to_lwip(key.dst);
   for (tcp_pcb* list : {tcp_tw_pcbs, tcp_active_pcbs}) {
     for (tcp_pcb* pcb = list; pcb != nullptr; pcb = pcb->next) {
-      if (pcb->remote_port == sport && pcb->local_port == dport && ip4_addr_get_u32(ip_2_ip4(&pcb->remote_ip)) == src &&
-          ip4_addr_get_u32(ip_2_ip4(&pcb->local_ip)) == dst) {
+      if (pcb->remote_port == key.sport && pcb->local_port == key.dport && ip_addr_eq(&pcb->remote_ip, &app) &&
+          ip_addr_eq(&pcb->local_ip, &site)) {
         tcp_abort(pcb);
         return;
       }
@@ -399,7 +451,7 @@ void StreamStack::check(Flow* f) {
     f->fed = true;
     auto syn = std::move(f->syn);
     f->syn.clear();
-    forget_closed(f->key.src, f->key.dst, f->key.sport, f->key.dport);
+    forget_closed(f->key);
     feed(syn);
     return;
   }
@@ -530,8 +582,8 @@ void StreamStack::sweep() {
 // lwIP has the app's answer to its SYN: the connection is open. False when no flow waits for it.
 bool StreamStack::on_accept(tcp_pcb* pcb) {
   Key k;
-  k.src = ip4_addr_get_u32(ip_2_ip4(&pcb->remote_ip));
-  k.dst = ip4_addr_get_u32(ip_2_ip4(&pcb->local_ip));
+  k.src = from_lwip(pcb->remote_ip);
+  k.dst = from_lwip(pcb->local_ip);
   k.sport = pcb->remote_port;
   k.dport = pcb->local_port;
   auto it = flows_.find(k);

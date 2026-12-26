@@ -178,6 +178,10 @@ const Entry entries[] = {
     {{"tunnel", "mtu", SettingKind::integer, "1280", "Packet size inside the tunnel."},
      false,
      +[](const toml::node& n, Draft& d) { return integer_in(n, 576, 9000, d.c.server.mtu); }},
+    {{"tunnel", "ipv6", SettingKind::boolean, "false",
+      "Give clients IPv6 through the VPN. The server needs IPv6 itself."},
+     false,
+     +[](const toml::node& n, Draft& d) { return boolean(n, d.c.server.ipv6); }},
     {{"tunnel", "dns", SettingKind::texts, "", "DNS servers that clients use through the tunnel."},
      false,
      +[](const toml::node& n, Draft& d) {
@@ -538,6 +542,8 @@ std::pair<std::string, std::string> describe(srv::SettingsProblem p) {
       return {"tunnel.pool", "expected an IPv4 prefix from /8 to /30"};
     case srv::SettingsProblem::mtu:
       return {"tunnel.mtu", "expected a number from 576 to 9000"};
+    case srv::SettingsProblem::mtu_for_ipv6:
+      return {"tunnel.mtu", "must be at least 1280 with ipv6 = true"};
     case srv::SettingsProblem::websocket_path:
       return {"websocket.path", "expected /path"};
     case srv::SettingsProblem::websocket_tls_on_unix_socket:

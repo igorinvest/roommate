@@ -99,6 +99,10 @@ void StreamRelay::connect(core::StreamId id, std::string_view authority) {
     refuse(id, StreamRefusal::rate);
     return;
   }
+  if (dst && dst->addr.is_v6() && !server_.ipv6()) {
+    refuse(id, StreamRefusal::policy);
+    return;
+  }
   if (dst) {
     if (auto why = server_.rules().stream(*user, *dst); why != StreamRefusal::none) {
       refuse(id, why);
@@ -113,7 +117,8 @@ void StreamRelay::connect(core::StreamId id, std::string_view authority) {
     return;
   }
   server_.resolver().lookup(
-      named->name, [this, alive = lifetime_.watch(), id, named = *named](std::optional<core::Ipv4> found) {
+      named->name, server_.ipv6(),
+      [this, alive = lifetime_.watch(), id, named = *named](std::optional<core::Ip> found) {
         if (!alive || !tcps_.contains(id)) {
           return;
         }
@@ -123,7 +128,7 @@ void StreamRelay::connect(core::StreamId id, std::string_view authority) {
           return;
         }
         // The address is checked, not the name: a name can lead anywhere. The socket goes to this same address.
-        const core::Endpoint to{*found, named.port};
+        const core::Destination to{*found, named.port};
         if (auto why = server_.rules().named_stream(*user, named.name, to); why != StreamRefusal::none) {
           give_up(id, why);
           return;
@@ -137,7 +142,7 @@ void StreamRelay::give_up(core::StreamId id, StreamRefusal why) {
   refuse(id, why);
 }
 
-void StreamRelay::open_socket(core::StreamId id, core::Endpoint dst) {
+void StreamRelay::open_socket(core::StreamId id, const core::Destination& dst) {
   auto sock = core::TcpStream::connect(server_.loop(), core::Address::from(dst),
                                        [this, id](int status) { on_connected(id, status); });
   if (!sock) {

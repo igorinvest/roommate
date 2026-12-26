@@ -22,14 +22,20 @@ using core::fail;
 
 namespace {
 
-constexpr std::array<Ipv6Prefix, 2> v6_halves = {Ipv6Prefix{{}, 1}, Ipv6Prefix{{0x80}, 1}};
+constexpr std::array<core::Ipv6Prefix, 2> v6_halves = {core::Ipv6Prefix{core::Ipv6{0}, 1},
+                                                        core::Ipv6Prefix{core::Ipv6{core::uint128{1} << 127}, 1}};
 
 std::string host_line(core::Ipv4 dst, const Gateway& gw) { return "hostroute " + dst.str() + ' ' + gateway_line(gw); }
 
-std::vector<core::Ipv4Prefix> prefixes(const std::vector<core::capsule::IpRange>& routes) {
-  std::vector<core::Ipv4Prefix> out;
+std::vector<core::Prefix> prefixes(const std::vector<core::capsule::IpRange>& routes, bool ipv6) {
+  std::vector<core::Prefix> out;
   for (const auto& p : core::capsule::from_ip_ranges(routes).to_prefixes()) {
-    if (p.len == 0) {
+    if (p.addr.is_v6() && !ipv6) {
+      continue;
+    }
+    if (p.len == 0 && p.addr.is_v6()) {
+      out.insert(out.end(), v6_halves.begin(), v6_halves.end());
+    } else if (p.len == 0) {
       out.push_back(core::Ipv4Prefix{core::Ipv4{0}, 1});
       out.push_back(core::Ipv4Prefix{core::Ipv4{0x80000000u}, 1});
     } else {
@@ -39,10 +45,11 @@ std::vector<core::Ipv4Prefix> prefixes(const std::vector<core::capsule::IpRange>
   return out;
 }
 
-bool full_tunnel(const std::vector<core::Ipv4Prefix>& ps) {
-  const bool lo = std::find(ps.begin(), ps.end(), core::Ipv4Prefix{core::Ipv4{0}, 1}) != ps.end();
-  const bool hi = std::find(ps.begin(), ps.end(), core::Ipv4Prefix{core::Ipv4{0x80000000u}, 1}) != ps.end();
-  return lo && hi;
+// All of IPv4 is in the tunnel, but not all of IPv6, which would go around it.
+bool must_reject6(const std::vector<core::Prefix>& ps) {
+  const auto has = [&ps](const core::Prefix& p) { return std::find(ps.begin(), ps.end(), p) != ps.end(); };
+  const bool all4 = has(core::Ipv4Prefix{core::Ipv4{0}, 1}) && has(core::Ipv4Prefix{core::Ipv4{0x80000000u}, 1});
+  return all4 && !(has(v6_halves[0]) && has(v6_halves[1]));
 }
 
 bool loopback(core::Ipv4 a) { return (a.value >> 24) == 127; }
@@ -124,6 +131,8 @@ core::Status ClientNetwork::apply(const std::string& ifname, const client::Tunne
   if (auto s = configure_utun(ifname, cfg.address, cfg.mtu); !s) {
     return s;
   }
+  // IPv6 may be switched off on this device: then the tunnel carries IPv4 only.
+  ipv6_ = cfg.address6 && add_utun_address6(ifname, *cfg.address6);
   applied_.clear();
   if (auto s = set_routes(ifname, cfg.routes); !s) {
     return s;
@@ -140,10 +149,19 @@ core::Status ClientNetwork::apply(const std::string& ifname, const client::Tunne
 }
 
 core::Status ClientNetwork::set_routes(const std::string& ifname, const std::vector<core::capsule::IpRange>& routes) {
-  const auto next = prefixes(routes);
+  const auto next = prefixes(routes, ipv6_);
   const Gateway via{std::nullopt, if_nametoindex(ifname.c_str())};
   if (via.ifindex == 0) {
     return fail(Errc::io);
+  }
+  const bool want6 = must_reject6(next);
+  // Before the new routes: it would take away those for the same addresses.
+  if (!want6 && reject6_) {
+    for (const auto& p : v6_halves) {
+      (void)route_reject6(p, false);
+    }
+    state_->remove("reject6");
+    reject6_ = false;
   }
   for (const auto& p : applied_) {
     if (std::find(next.begin(), next.end(), p) == next.end()) {
@@ -158,7 +176,6 @@ core::Status ClientNetwork::set_routes(const std::string& ifname, const std::vec
     }
   }
   applied_ = next;
-  const bool want6 = full_tunnel(next);
   if (want6 && !reject6_) {
     state_->add("reject6");
     reject6_ = true;
@@ -167,12 +184,6 @@ core::Status ClientNetwork::set_routes(const std::string& ifname, const std::vec
         return s;
       }
     }
-  } else if (!want6 && reject6_) {
-    for (const auto& p : v6_halves) {
-      (void)route_reject6(p, false);
-    }
-    state_->remove("reject6");
-    reject6_ = false;
   }
   return {};
 }

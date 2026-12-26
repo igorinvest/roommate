@@ -94,7 +94,19 @@ private:
 };
 
 sockaddr_in address(const std::string& ip, std::uint16_t port);
-Socket udp_socket(int timeout_s = 0);
+
+// An address of either kind.
+struct AnyAddress {
+  sockaddr_storage data{};
+  socklen_t size = sizeof(data);
+  sockaddr* get() { return reinterpret_cast<sockaddr*>(&data); }
+  const sockaddr* get() const { return reinterpret_cast<const sockaddr*>(&data); }
+  int family() const { return data.ss_family; }
+  std::string ip() const;
+};
+AnyAddress any_address(const std::string& ip, std::uint16_t port);
+
+Socket udp_socket(int timeout_s = 0, int family = AF_INET);
 // Connects within the time or throws std::system_error with the reason.
 Socket tcp_connect(const std::string& ip, std::uint16_t port, int timeout_s);
 Bytes read_file(const std::string& path);
@@ -108,7 +120,7 @@ int https_files(const std::string& bind_ip, std::uint16_t port, const std::strin
                 const std::string& key);
 
 // Clients.
-int resolve(const std::string& name, std::string server);
+int resolve(const std::string& name, std::string server, std::uint16_t type = 1);
 int udp_probe(const std::string& ip, std::uint16_t port, std::uint32_t count, std::size_t size);
 int connect_once(const std::string& ip, std::uint16_t port);
 int hold(const std::string& ip, std::uint16_t port, const std::string& path, int count, int seconds);

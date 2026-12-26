@@ -138,9 +138,8 @@ void Logins::start(Link& l, Session& s, bool resumed) {
   send(l, out);
   server_.transports().attach(
       s, l.make_pipe(), [this, &l](const proto::Message& m) { send(l, m); }, resumed, l.can_use_quic());
-  const core::capsule::AssignedAddress addr{0, core::capsule::IpAddress::v4(s.ip), 32};
-  s.tunnel->send_address_assign(std::span(&addr, 1));
-  s.tunnel->send_routes(server_.routing().routes(s.selection));
+  s.ipv6 = server_.ipv6();
+  server_.send_network(s);
   if (server_.settings().ways) {
     send(l, *server_.settings().ways);
   }
@@ -161,7 +160,7 @@ void Logins::control(Link& l, proto::Message& msg) {
   } else if (auto* rs = std::get_if<proto::RouteSelect>(&msg)) {
     if (server_.routing().listed()) {
       server_.routing().choose(l.session->selection, rs->services);
-      l.session->tunnel->send_routes(server_.routing().routes(l.session->selection));
+      l.session->tunnel->send_routes(server_.routing().routes(l.session->selection, l.session->ipv6));
     }
   }
 }

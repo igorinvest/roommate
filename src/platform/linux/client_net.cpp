@@ -22,6 +22,14 @@ namespace {
 
 constexpr const char* resolv_conf = "/etc/resolv.conf";
 
+// The two halves of all addresses of the same kind as `all`.
+std::array<core::Prefix, 2> halves_of(const core::Prefix& all) {
+  if (all.is_v4()) {
+    return {core::Ipv4Prefix{core::Ipv4{0}, 1}, core::Ipv4Prefix{core::Ipv4{0x80000000u}, 1}};
+  }
+  return {core::Ipv6Prefix{core::Ipv6{0}, 1}, core::Ipv6Prefix{core::Ipv6{core::uint128{1} << 127}, 1}};
+}
+
 std::string route_line(core::Ipv4 dst, const RouteInfo& via) {
   return "hostroute " + dst.str() + ' ' + (via.gateway ? via.gateway->str() : std::string("-")) + ' ' +
          std::to_string(via.oif);
@@ -166,30 +174,14 @@ core::Status cleanup_from_state(const std::filesystem::path& state) {
   return {};
 }
 
-std::vector<core::Ipv4Prefix> ranges_to_prefixes(const std::vector<core::capsule::IpRange>& ranges) {
-  std::vector<core::Ipv4Prefix> out;
-  for (const auto& r : ranges) {
-    if (r.start.version != 4 || r.protocol != 0) {
-      continue;
-    }
-    std::uint64_t lo = r.start.as_v4().value;
-    const std::uint64_t hi = r.end.as_v4().value;
-    while (lo <= hi) {
-      std::uint8_t len = 32;
-      while (len > 0) {
-        const std::uint64_t size = std::uint64_t{1} << (32 - (len - 1));
-        if ((lo & (size - 1)) != 0 || lo + size - 1 > hi) {
-          break;
-        }
-        --len;
-      }
-      if (len == 0) {
-        out.push_back(core::Ipv4Prefix{core::Ipv4{0}, 1});
-        out.push_back(core::Ipv4Prefix{core::Ipv4{0x80000000u}, 1});
-      } else {
-        out.push_back(core::Ipv4Prefix{core::Ipv4{static_cast<std::uint32_t>(lo)}, len});
-      }
-      lo += std::uint64_t{1} << (32 - len);
+std::vector<core::Prefix> ranges_to_prefixes(const std::vector<core::capsule::IpRange>& ranges) {
+  std::vector<core::Prefix> out;
+  for (const auto& p : core::capsule::from_ip_ranges(ranges).to_prefixes()) {
+    if (p.len == 0) {
+      const auto halves = halves_of(p);
+      out.insert(out.end(), halves.begin(), halves.end());
+    } else {
+      out.push_back(p);
     }
   }
   return out;
@@ -216,6 +208,8 @@ core::Status ClientNetwork::apply(const std::string& ifname, const client::Tunne
   if (auto s = configure_link(ifname, core::Ipv4Prefix{cfg.address, cfg.prefix_len}, cfg.mtu); !s) {
     return s;
   }
+  // IPv6 may be switched off on this device: then the tunnel carries IPv4 only.
+  ipv6_ = cfg.address6 && add_address(ifname, core::Prefix(*cfg.address6));
   applied_.clear();
   if (auto s = set_routes(ifname, ranges_to_prefixes(cfg.routes)); !s) {
     return s;
@@ -260,7 +254,25 @@ core::Status ClientNetwork::update_routes(const std::string& ifname,
   return set_routes(ifname, ranges_to_prefixes(routes));
 }
 
-core::Status ClientNetwork::set_routes(const std::string& ifname, std::vector<core::Ipv4Prefix> next) {
+core::Status ClientNetwork::set_routes(const std::string& ifname, std::vector<core::Prefix> next) {
+  if (!ipv6_) {
+    std::erase_if(next, [](const core::Prefix& p) { return p.addr.is_v6(); });
+  }
+  const auto all_of = [&next](const core::Prefix& all) {
+    const auto halves = halves_of(all);
+    return std::all_of(halves.begin(), halves.end(), [&next](const core::Prefix& half) {
+      return std::find(next.begin(), next.end(), half) != next.end();
+    });
+  };
+  const bool block = all_of(core::Ipv4Prefix{}) && !all_of(core::Ipv6Prefix{});
+  // Before the new routes: it would take away those for the same addresses.
+  if (!block && ipv6_blocked_) {
+    if (auto s = block_ipv6(false); !s) {
+      return s;
+    }
+    state_->remove("ipv6");
+    ipv6_blocked_ = false;
+  }
   for (const auto& p : applied_) {
     if (std::find(next.begin(), next.end(), p) == next.end()) {
       (void)del_route(ifname, p);
@@ -274,21 +286,10 @@ core::Status ClientNetwork::set_routes(const std::string& ifname, std::vector<co
     }
   }
   applied_ = std::move(next);
-  const auto has = [this](std::uint32_t net) {
-    return std::find(applied_.begin(), applied_.end(), core::Ipv4Prefix{core::Ipv4{net}, 1}) != applied_.end();
-  };
-  const bool everything = has(0) && has(0x80000000u);
-  if (everything && !ipv6_blocked_) {
+  if (block && !ipv6_blocked_) {
     state_->add("ipv6");
     ipv6_blocked_ = true;
     return block_ipv6(true);
-  }
-  if (!everything && ipv6_blocked_) {
-    if (auto s = block_ipv6(false); !s) {
-      return s;
-    }
-    state_->remove("ipv6");
-    ipv6_blocked_ = false;
   }
   return {};
 }

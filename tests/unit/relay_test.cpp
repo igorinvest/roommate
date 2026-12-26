@@ -36,8 +36,9 @@ struct Dns {
   std::unique_ptr<Loop> loop = std::move(*Loop::create());
   std::unique_ptr<UdpSocket> server;
   int asked = 0;
+  bool ipv6 = false;
 
-  std::optional<Ipv4> ask(const Reply& reply, const std::string& name = "site.test") {
+  std::optional<Ip> ask(const Reply& reply, const std::string& name = "site.test") {
     server = std::move(*UdpSocket::bind(*loop, Address::from(Endpoint{Ipv4{0x7f000001}, 0}),
                                         [&](std::span<const std::uint8_t> data, const Address& from) {
                                           ++asked;
@@ -47,8 +48,8 @@ struct Dns {
                                         }));
     const auto port = ntohs(reinterpret_cast<const sockaddr_in*>(server->local().get())->sin_port);
     Resolver resolver(*loop, Endpoint{Ipv4{0x7f000001}, port}, std::chrono::milliseconds(300));
-    std::optional<Ipv4> found;
-    resolver.lookup(name, [&](std::optional<Ipv4> a) {
+    std::optional<Ip> found;
+    resolver.lookup(name, ipv6, [&](std::optional<Ip> a) {
       found = a;
       loop->stop();
     });
@@ -142,6 +143,26 @@ TEST(Resolver, TakesOnlyTheAnswerToItsQuestion) {
 TEST(Resolver, NoAddressIsNoAddress) {
   EXPECT_FALSE(Dns{}.ask([](const dns::Query& q) { return Packets{dns::build_answer(q, dns::Rcode::nxdomain, {})}; }));
   EXPECT_FALSE(Dns{}.ask([](const dns::Query& q) { return Packets{dns::build_answer(q, dns::Rcode::noerror, {})}; }));
+}
+
+TEST(Resolver, AnIpv6AddressOnlyWithIpv6AndWithoutAnIpv4One) {
+  const dns::Record six[] = {{*Ipv6::parse("2600::1"), 60}};
+  const auto six_only = [&](const dns::Query& q) {
+    return Packets{dns::build_answer(q, dns::Rcode::noerror,
+                                     q.question.type == dns::type_aaaa ? std::span<const dns::Record>(six)
+                                                                       : std::span<const dns::Record>())};
+  };
+  const auto both = [&](const dns::Query& q) {
+    return Packets{dns::build_answer(q, dns::Rcode::noerror,
+                                     q.question.type == dns::type_aaaa ? std::span<const dns::Record>(six)
+                                                                       : std::span<const dns::Record>(good))};
+  };
+  EXPECT_FALSE(Dns{}.ask(six_only));
+  Dns with;
+  with.ipv6 = true;
+  EXPECT_EQ(with.ask(six_only), six[0].addr);
+  EXPECT_EQ(with.ask(both), good[0].addr);
+  EXPECT_FALSE(with.ask([](const dns::Query& q) { return Packets{dns::build_answer(q, dns::Rcode::noerror, {})}; }));
 }
 
 TEST(Resolver, AsksAgainAndGivesUp) {

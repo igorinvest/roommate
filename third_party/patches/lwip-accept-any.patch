@@ -16,6 +16,23 @@ index e044bff..466e54b 100644
    LWIP_DEBUGF(IP_DEBUG, ("ip_input: iphdr->dest 0x%"X32_F" netif->ip_addr 0x%"X32_F" (0x%"X32_F", 0x%"X32_F", 0x%"X32_F")\n",
                           ip4_addr_get_u32(ip4_current_dest_addr()), ip4_addr_get_u32(netif_ip4_addr(netif)),
                           ip4_addr_get_u32(ip4_current_dest_addr()) & ip4_addr_get_u32(netif_ip4_netmask(netif)),
+diff --git a/src/core/ipv6/ip6.c b/src/core/ipv6/ip6.c
+--- a/src/core/ipv6/ip6.c
++++ b/src/core/ipv6/ip6.c
+@@ -468,6 +468,13 @@ ip6_forward(struct pbuf *p, struct ip6_hdr *iphdr, struct netif *inp)
+ static int
+ ip6_input_accept(struct netif *netif)
+ {
++#ifdef LWIP_ACCEPT_ANY
++  /* vpn: the netif stands in for every destination (TCP flows ended on the client) */
++  if (netif_is_up(netif)) {
++    return 1;
++  }
++#endif
++
+   /* interface is up? */
+   if (netif_is_up(netif)) {
+     u8_t i;
 diff --git a/src/core/tcp_in.c b/src/core/tcp_in.c
 index 1b17e40..efc0718 100644
 --- a/src/core/tcp_in.c

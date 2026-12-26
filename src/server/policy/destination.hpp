@@ -36,6 +36,10 @@ int http_status(StreamRefusal r) noexcept;
 // Addresses a stream must never reach: this host, private and shared networks, link-local,
 // multicast, reserved. The documentation ranges (TEST-NET) are left to routing.
 bool special_v4(core::Ipv4 a) noexcept;
+// The same for IPv6, the other way round: only the public internet is allowed, without the parts of it that
+// have an IPv4 address inside or are no real destinations.
+bool special_v6(core::Ipv6 a) noexcept;
+bool special(const core::Ip& a) noexcept;
 
 struct PortRange {
   std::uint16_t first = 0;
@@ -56,13 +60,13 @@ struct PortRules {
 };
 
 // `dns`: the servers clients were given for names; the allowed list never closes them.
-bool port_open(const PortRules& rules, std::span<const core::Ipv4> dns, core::Endpoint dst) noexcept;
+bool port_open(const PortRules& rules, std::span<const core::Ipv4> dns, const core::Destination& dst) noexcept;
 
-// The same for an IPv4 packet. With only_allowed, ping passes and other traffic without ports does not.
+// The same for a packet. With only_allowed, ping passes and other traffic without ports does not.
 bool packet_open(const PortRules& rules, std::span<const core::Ipv4> dns, std::span<const std::uint8_t> pkt) noexcept;
 
-// "a.b.c.d:port" with port 1..65535. Names are not accepted: the client sends the address it saw.
-std::optional<core::Endpoint> parse_authority(std::string_view authority) noexcept;
+// "a.b.c.d:port" or "[address]:port" with port 1..65535. Names are not accepted: the client sends the address it saw.
+std::optional<core::Destination> parse_authority(std::string_view authority) noexcept;
 
 struct NamedDestination {
   std::string name;  // in lower case, without a dot at the end

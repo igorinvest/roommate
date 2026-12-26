@@ -63,9 +63,32 @@ TEST(RangeSet, EdgesOfAddressSpace) {
 }
 
 TEST(RangeSet, IpRangeRoundTrip) {
-  RangeSet s;
+  IpSet s;
   s.add(P("203.0.113.11/32"));
   s.add(P("198.18.0.0/15"));
+  s.add(*Ipv6Prefix::parse("2001:db8::/32"));
   auto r = capsule::to_ip_ranges(s);
   EXPECT_EQ(capsule::from_ip_ranges(r), s);
+}
+
+TEST(RangeSet, EdgesOfTheIpv6Space) {
+  constexpr auto top = ~uint128{0};
+  RangeSet6 s;
+  s.add(0, top);
+  EXPECT_EQ(s.to_prefixes(), std::vector<Ipv6Prefix>{*Ipv6Prefix::parse("::/0")});
+  s.add(*Ipv6Prefix::parse("ffff::/16"));
+  EXPECT_EQ(s.ranges().size(), 1u);
+  s.subtract(top, top);
+  s.subtract(0, 0);
+  EXPECT_FALSE(s.contains(Ipv6{top}));
+  EXPECT_FALSE(s.contains(Ipv6{0}));
+  EXPECT_TRUE(s.contains(*Ipv6::parse("2600::1")));
+  EXPECT_EQ(s.to_prefixes().size(), 254u);
+}
+
+TEST(IpSet, OneKindDoesNotOpenTheOther) {
+  IpSet s;
+  s.add(P("0.0.0.0/0"));
+  EXPECT_FALSE(s.contains(*Ipv6::parse("::1")));
+  EXPECT_FALSE(s.contains(*Ipv6::parse("2600::1")));
 }

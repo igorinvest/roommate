@@ -50,6 +50,10 @@ public:
   Logins& logins() noexcept { return *logins_; }
   RelayUsers& relay_users() noexcept { return relay_users_; }
   Resolver& resolver() noexcept { return resolver_; }
+  // Whether clients can have IPv6 now: it is switched on, and this machine has it.
+  bool ipv6() { return settings_.ipv6 && hooks_.net->ipv6(); }
+  // Tells the client its addresses and what to send through the tunnel.
+  void send_network(Session& s);
   // Null when QUIC is off.
   QuicFront* quic() noexcept { return quic_.get(); }
 

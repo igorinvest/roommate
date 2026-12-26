@@ -44,7 +44,9 @@ private:
 
   std::shared_ptr<StateFile> state_;
   std::string tag_;
-  std::vector<core::Ipv4Prefix> applied_;
+  std::vector<core::Prefix> applied_;
+  // Whether the tunnel's interface has an IPv6 address. Without one, IPv6 routes are left out.
+  bool ipv6_ = false;
   std::string ifname_;
   bool reject6_ = false;
   std::unique_ptr<DnsOverride> dns_;

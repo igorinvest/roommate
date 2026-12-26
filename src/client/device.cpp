@@ -40,6 +40,7 @@ core::Status Device::configure(const TunnelConfig& config) {
     return st;
   }
   address_ = config.address;
+  address6_ = config.address6;
   if (fd_ < 0) {
     return {};
   }
@@ -88,6 +89,7 @@ void Device::close() {
   if (address_) {
     platform_.network->revert();
     address_.reset();
+    address6_.reset();
   }
   if (fd_ >= 0) {
     platform_.packets->close();

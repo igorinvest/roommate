@@ -10,12 +10,14 @@
 #include "config/toml_edit.hpp"
 #include "core/base/ranges.hpp"
 #include "fs.hpp"
+#include "server/policy/catalog_index.hpp"
+#include "server/policy/destination.hpp"
 
 namespace roommated {
 
 namespace {
 
-std::string prefix_list(const std::vector<roommate::core::Ipv4Prefix>& ps) {
+std::string prefix_list(const std::vector<roommate::core::Prefix>& ps) {
   std::string s = "[";
   for (std::size_t i = 0; i < ps.size(); ++i) {
     s += (i ? ", \"" : "\"") + ps[i].str() + "\"";
@@ -23,10 +25,7 @@ std::string prefix_list(const std::vector<roommate::core::Ipv4Prefix>& ps) {
   return s + "]";
 }
 
-}
-
-std::vector<roommate::core::Ipv4Prefix> extract_prefixes(std::string_view body) {
-  std::vector<roommate::core::Ipv4Prefix> out;
+void extract_v4(std::string_view body, std::vector<roommate::core::Prefix>& out) {
   std::size_t i = 0;
   while (i < body.size()) {
     if (!std::isdigit(static_cast<unsigned char>(body[i])) ||
@@ -44,51 +43,93 @@ std::vector<roommate::core::Ipv4Prefix> extract_prefixes(std::string_view body) 
         j >= body.size() || !(std::isalnum(static_cast<unsigned char>(body[j])) || body[j] == ':');
     if (ends_cleanly && token.find('/') != std::string_view::npos && std::count(token.begin(), token.end(), '.') == 3) {
       if (auto p = roommate::core::Ipv4Prefix::parse(token); p && p->len >= 8) {
-        out.push_back(roommate::core::Ipv4Prefix{p->network(), p->len});
+        out.emplace_back(roommate::core::Ipv4Prefix{p->network(), p->len});
       }
     }
     i = j;
   }
+}
+
+void extract_v6(std::string_view body, std::vector<roommate::core::Prefix>& out) {
+  constexpr std::string_view digits = "0123456789abcdefABCDEF:./";
+  for (auto at = body.find_first_of(digits); at != std::string_view::npos;) {
+    const auto end = std::min(body.find_first_not_of(digits, at), body.size());
+    const auto p = roommate::core::Ipv6Prefix::parse(body.substr(at, end - at));
+    const auto joined = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0; };
+    if (p && p->len >= 16 && !roommate::server::special_v6(p->network()) && (at == 0 || !joined(body[at - 1])) &&
+        (end == body.size() || !joined(body[end]))) {
+      out.emplace_back(roommate::core::Ipv6Prefix{p->network(), p->len});
+    }
+    at = body.find_first_of(digits, end);
+  }
+}
+
+}
+
+std::vector<roommate::core::Prefix> extract_prefixes(std::string_view body, bool ipv6) {
+  std::vector<roommate::core::Prefix> out;
+  extract_v4(body, out);
+  if (ipv6) {
+    extract_v6(body, out);
+  }
   return out;
 }
 
-std::vector<roommate::core::Ipv4Prefix> normalize(const std::vector<roommate::core::Ipv4Prefix>& in) {
-  roommate::core::RangeSet set;
-  for (const auto& p : in) {
-    set.add(p);
-  }
-  std::vector<roommate::core::Ipv4Prefix> out;
+namespace {
+
+// Splits what is wider than the server takes.
+template <typename Address, typename AddressPrefix>
+void split_wide(const roommate::core::BasicRangeSet<Address, AddressPrefix>& set, std::uint8_t widest,
+                std::vector<roommate::core::Prefix>& out) {
   for (const auto& p : set.to_prefixes()) {
-    if (p.len >= 16) {
-      out.push_back(p);
+    if (p.len >= widest) {
+      out.emplace_back(p);
       continue;
     }
-    const std::uint32_t step = 1u << 16;
-    for (std::uint64_t a = p.network().value; a <= p.last().value; a += step) {
-      out.push_back(roommate::core::Ipv4Prefix{roommate::core::Ipv4{static_cast<std::uint32_t>(a)}, 16});
+    for (AddressPrefix part{p.network(), widest};; part.addr.value = part.last().value + 1) {
+      out.emplace_back(part);
+      if (part.last() == p.last()) {
+        break;
+      }
     }
+  }
+}
+
+template <typename Set>
+double share(const Set& before, const Set& after) {
+  auto gone = before;
+  gone.subtract(after);
+  auto added = after;
+  added.subtract(before);
+  return static_cast<double>(gone.size() + added.size()) / static_cast<double>(before.size());
+}
+
+roommate::core::IpSet set_of(const std::vector<roommate::core::Prefix>& in) {
+  roommate::core::IpSet out;
+  for (const auto& p : in) {
+    out.add(p);
   }
   return out;
 }
 
-double change_share(const std::vector<roommate::core::Ipv4Prefix>& before,
-                    const std::vector<roommate::core::Ipv4Prefix>& after) {
-  roommate::core::RangeSet a;
-  roommate::core::RangeSet b;
-  for (const auto& p : before) {
-    a.add(p);
-  }
-  for (const auto& p : after) {
-    b.add(p);
-  }
+}
+
+std::vector<roommate::core::Prefix> normalize(const std::vector<roommate::core::Prefix>& in) {
+  const auto set = set_of(in);
+  std::vector<roommate::core::Prefix> out;
+  split_wide(set.v4, roommate::server::widest_prefix, out);
+  split_wide(set.v6, roommate::server::widest_prefix6, out);
+  return out;
+}
+
+double change_share(const std::vector<roommate::core::Prefix>& before,
+                    const std::vector<roommate::core::Prefix>& after) {
+  const auto a = set_of(before);
+  const auto b = set_of(after);
   if (a.empty()) {
     return b.empty() ? 0.0 : 1.0;
   }
-  auto gone = a;
-  gone.subtract(b);
-  auto added = b;
-  added.subtract(a);
-  return static_cast<double>(gone.size() + added.size()) / static_cast<double>(a.size());
+  return std::max(a.v4.empty() ? 0.0 : share(a.v4, b.v4), a.v6.empty() ? 0.0 : share(a.v6, b.v6));
 }
 
 std::expected<RangesFile, AppError> load_ranges(const std::filesystem::path& path) {
@@ -112,7 +153,7 @@ std::expected<RangesFile, AppError> load_ranges(const std::filesystem::path& pat
       if (auto* arr = (*t)["prefixes"].as_array()) {
         for (const auto& x : *arr) {
           if (auto v = x.value<std::string>()) {
-            if (auto p = roommate::core::Ipv4Prefix::parse(*v)) {
+            if (auto p = roommate::core::Prefix::parse(*v)) {
               e.prefixes.push_back(*p);
             }
           }

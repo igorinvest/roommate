@@ -30,7 +30,7 @@ struct Query {
 };
 
 struct Record {
-  Ipv4 addr;
+  Ip addr;
   std::uint32_t ttl = 0;
 };
 

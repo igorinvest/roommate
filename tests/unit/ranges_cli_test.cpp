@@ -10,13 +10,13 @@
 #include "fs.hpp"
 
 using namespace roommated;
-using roommate::core::Ipv4Prefix;
+using roommate::core::Prefix;
 
 namespace {
 
-Ipv4Prefix P(const char* s) { return *Ipv4Prefix::parse(s); }
+Prefix P(const char* s) { return *Prefix::parse(s); }
 
-std::vector<std::string> strs(const std::vector<Ipv4Prefix>& ps) {
+std::vector<std::string> strs(const std::vector<Prefix>& ps) {
   std::vector<std::string> out;
   for (const auto& p : ps) {
     out.push_back(p.str());
@@ -29,10 +29,10 @@ std::vector<std::string> strs(const std::vector<Ipv4Prefix>& ps) {
 TEST(RangesRefresh, ExtractFindsPrefixesInAnyText) {
   const auto json = R"({"data":{"prefixes":[{"prefix":"203.0.113.0/24"},{"prefix":"2001:db8::/32"},)"
                     R"({"prefix":"198.51.100.7/24"},{"prefix":"10.0.0.0/7"}],"note":"v1.2.3.4/8 x9.9.9.9/16"}})";
-  EXPECT_EQ(strs(extract_prefixes(json)), (std::vector<std::string>{"203.0.113.0/24", "198.51.100.0/24"}));
-  EXPECT_EQ(strs(extract_prefixes("192.0.2.0/24\n192.0.2.0/33\n1.2.3/24\n192.0.2.0/24a")),
+  EXPECT_EQ(strs(extract_prefixes(json, false)), (std::vector<std::string>{"203.0.113.0/24", "198.51.100.0/24"}));
+  EXPECT_EQ(strs(extract_prefixes("192.0.2.0/24\n192.0.2.0/33\n1.2.3/24\n192.0.2.0/24a", false)),
             std::vector<std::string>{"192.0.2.0/24"});
-  EXPECT_TRUE(extract_prefixes("").empty());
+  EXPECT_TRUE(extract_prefixes("", true).empty());
 }
 
 TEST(RangesRefresh, NormalizeMergesAndSplitsWidePrefixes) {
@@ -187,4 +187,19 @@ TEST(CatalogRemove, RefusesWhatItCannotDoSafely) {
   EXPECT_FALSE(remove_service("version = \"1\"\n[[service]]\nid = \"one\"\nname = \"Two\"\n", "c.toml", "Two"));
   EXPECT_FALSE(remove_service("version = ", "c.toml", "one"));
   EXPECT_FALSE(remove_service("version = \"1\"\nservice = [{id = \"one\"}, {id = \"two\"}]\n", "c.toml", "one"));
+}
+
+TEST(RangesRefresh, Ipv6RangesOnlyWhenAskedForAndPublic) {
+  const auto text = R"("2600:1::7/32" "2001:db8::/32" "::/0" "2000::/3" "fd00::/8" "::ffff:1.2.3.4/120" 12:30/5 x2600::/32
+2600:2::/129 2600:3::/32z 198.51.100.0/24)";
+  EXPECT_EQ(strs(extract_prefixes(text, false)), std::vector<std::string>{"198.51.100.0/24"});
+  EXPECT_EQ(strs(extract_prefixes(text, true)), (std::vector<std::string>{"198.51.100.0/24", "2600:1::/32"}));
+}
+
+TEST(RangesRefresh, FirstIpv6RangesDoNotHideWhatHappensToIpv4) {
+  const auto four = P("192.0.2.0/24");
+  const auto six = P("2600:1::/32");
+  EXPECT_DOUBLE_EQ(change_share({four}, {four, six}), 0.0) << "turning IPv6 on is no suspicious change";
+  EXPECT_DOUBLE_EQ(change_share({four, six}, {six}), 1.0);
+  EXPECT_DOUBLE_EQ(change_share({four, six}, {four}), 1.0);
 }

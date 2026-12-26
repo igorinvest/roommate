@@ -25,6 +25,8 @@ struct Session : StreamUser {
   core::auth::SessionId id{};
   std::vector<std::uint8_t> secret;
   core::Ipv4 ip;
+  // Whether it also has address6(ip). Decided at each sign-in.
+  bool ipv6 = false;
   std::unique_ptr<core::Tunnel> tunnel;
 
   // The connection it signed in over. After it is lost the session is `detached` until the device comes

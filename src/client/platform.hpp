@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -19,6 +20,9 @@ namespace roommate::client {
 struct TunnelConfig {
   core::Ipv4 address;
   std::uint8_t prefix_len = 32;
+  // Set when the server gives IPv6. Without it, IPv6 routes are to be left out; and with all of IPv4 in the
+  // tunnel but not all of IPv6, the rest of IPv6 is to be blocked, or it would go around the tunnel.
+  std::optional<core::Ipv6> address6;
   unsigned mtu = 1280;
   std::vector<core::Ipv4> dns;
   std::vector<core::capsule::IpRange> routes;

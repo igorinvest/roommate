@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -26,27 +25,16 @@ inline constexpr std::size_t max_capsule_value = 65535 + 64;
 // there must be some limit; the list of services and its address ranges are the long ones.
 inline constexpr std::size_t max_from_server = 1024 * 1024 + 4096;
 
-struct IpAddress {
-  std::uint8_t version = 4;
-  std::array<std::uint8_t, 16> bytes{};
-
-  static IpAddress v4(Ipv4 a) noexcept;
-  std::size_t size() const noexcept { return version == 4 ? 4 : 16; }
-  Ipv4 as_v4() const noexcept;
-  friend bool operator==(const IpAddress&, const IpAddress&) = default;
-  friend auto operator<=>(const IpAddress&, const IpAddress&) = default;
-};
-
 struct AssignedAddress {
   std::uint64_t request_id = 0;
-  IpAddress addr;
+  Ip addr;
   std::uint8_t prefix_len = 32;
   friend bool operator==(const AssignedAddress&, const AssignedAddress&) = default;
 };
 
 struct IpRange {
-  IpAddress start;
-  IpAddress end;
+  Ip start;
+  Ip end;
   std::uint8_t protocol = 0;
   friend bool operator==(const IpRange&, const IpRange&) = default;
 };
@@ -135,7 +123,7 @@ Result<std::span<const std::uint8_t>> decode_datagram_payload(std::span<const st
 Result<std::vector<AssignedAddress>> decode_address_assign(std::span<const std::uint8_t> value);
 Result<std::vector<IpRange>> decode_route_advertisement(std::span<const std::uint8_t> value);
 
-std::vector<IpRange> to_ip_ranges(const RangeSet& s);
-RangeSet from_ip_ranges(std::span<const IpRange> r);
+std::vector<IpRange> to_ip_ranges(const IpSet& s);
+IpSet from_ip_ranges(std::span<const IpRange> r);
 
 }

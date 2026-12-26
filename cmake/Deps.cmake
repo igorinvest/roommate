@@ -50,7 +50,7 @@ endfunction()
 # lwIP: the vendored copy with our accept-any patch, for the client's stream data path.
 if(ROOMMATE_BUILD_CLIENT)
   roommate_patched_tree(lwip ${ROOMMATE_TP}/patches/lwip-accept-any.patch "src" ROOMMATE_LWIP)
-  file(GLOB _lwip_src ${ROOMMATE_LWIP}/src/core/*.c ${ROOMMATE_LWIP}/src/core/ipv4/*.c)
+  file(GLOB _lwip_src ${ROOMMATE_LWIP}/src/core/*.c ${ROOMMATE_LWIP}/src/core/ipv4/*.c ${ROOMMATE_LWIP}/src/core/ipv6/*.c)
   add_library(roommate_lwip STATIC ${_lwip_src} ${CMAKE_SOURCE_DIR}/src/client/streams/lwip/sys_arch.c)
   target_include_directories(roommate_lwip SYSTEM PUBLIC ${ROOMMATE_LWIP}/src/include ${CMAKE_SOURCE_DIR}/src/client/streams/lwip)
   set_target_properties(roommate_lwip PROPERTIES C_STANDARD 11 POSITION_INDEPENDENT_CODE ON)

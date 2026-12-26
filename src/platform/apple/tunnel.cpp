@@ -159,10 +159,6 @@ std::string profile_error_text(const client::ProfileError& e) {
   return "the profile's \"" + e.key + "\" " + what;
 }
 
-std::vector<core::Ipv4Prefix> prefixes(const std::vector<core::capsule::IpRange>& routes) {
-  return core::capsule::from_ip_ranges(routes).to_prefixes();
-}
-
 class Tunnel;
 
 class Flow final : public client::PacketFlow {
@@ -274,15 +270,26 @@ private:
       j.item().value(d.str());
     }
     j.close(']');
-    bool full = false;
-    j.key("routes").open('[');
-    for (const auto& p : prefixes(c.routes)) {
-      full = full || p.len == 0;
-      j.item().open('{').key("address").value(p.network().str()).key("prefix").num(p.len).close('}');
+    auto routes = core::capsule::from_ip_ranges(c.routes);
+    if (!c.address6) {
+      routes.v6 = {};
     }
-    j.close(']');
-    // A full tunnel also takes IPv6, so that it is not sent around the tunnel; the client drops it.
-    j.key("capture_ipv6").boolean(full).close('}');
+    // Whether they hold every address of that kind.
+    const auto add = [&j](std::string_view key, const auto& set) {
+      bool all = false;
+      j.key(key).open('[');
+      for (const auto& p : set.to_prefixes()) {
+        all = all || p.len == 0;
+        j.item().open('{').key("address").value(p.network().str()).key("prefix").num(p.len).close('}');
+      }
+      j.close(']');
+      return all;
+    };
+    const bool all = add("routes", routes.v4);
+    j.key("address6").value(c.address6 ? c.address6->str() : "");
+    const bool all6 = add("routes6", routes.v6);
+    // A full tunnel takes IPv6 too, or it would go around it.
+    j.key("block_ipv6").boolean(all && !all6).close('}');
     return cb_.apply_network(cb_.context, j.text().c_str()) == 0 ? core::Status{} : core::fail(core::Errc::unsupported);
   }
 

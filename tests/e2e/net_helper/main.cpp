@@ -6,6 +6,7 @@
 //   net_helper http-files IP PORT DIR                website; prints one line per request
 //   net_helper https-files IP PORT DIR CERT KEY
 //   net_helper resolve NAME [SERVER]                 prints the addresses, or "rcode=N"
+//   net_helper resolve6 NAME [SERVER]                the same for IPv6 addresses
 //   net_helper udp-probe IP PORT COUNT SIZE          prints "ANSWERED/COUNT"; fails below 98 %
 //   net_helper connect IP PORT                       prints "connected" or why not
 //   net_helper hold IP PORT PATH COUNT SECONDS       starts COUNT downloads and never reads them
@@ -57,6 +58,9 @@ int run(const std::string& cmd, const std::vector<std::string>& a) {
   }
   if (cmd == "resolve" && (n == 1 || n == 2)) {
     return resolve(a[0], n == 2 ? a[1] : "");
+  }
+  if (cmd == "resolve6" && (n == 1 || n == 2)) {
+    return resolve(a[0], n == 2 ? a[1] : "", 28);
   }
   if (cmd == "udp-probe" && n == 4) {
     return udp_probe(a[0], port(1), number<std::uint32_t>(a[2]), number<std::size_t>(a[3]));

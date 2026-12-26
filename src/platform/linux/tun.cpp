@@ -115,6 +115,18 @@ core::Result<int> ifindex(const std::string& name) {
 
 std::uint32_t be32(std::uint32_t v) { return __builtin_bswap32(v); }
 
+std::uint8_t family(const core::Ip& a) { return a.is_v4() ? AF_INET : AF_INET6; }
+
+void addr_attr(std::vector<std::uint8_t>& m, std::uint16_t type, const core::Ip& a) {
+  if (a.is_v4()) {
+    const auto b = a.v4().bytes();
+    attr(m, type, b.data(), b.size());
+  } else {
+    const auto b = a.v6().bytes();
+    attr(m, type, b.data(), b.size());
+  }
+}
+
 }
 
 core::Result<Tun> open_tun(const std::string& name) {
@@ -157,20 +169,33 @@ core::Status configure_link(const std::string& name, core::Ipv4Prefix addr, unsi
     return s;
   }
 
+  return add_address(name, addr);
+}
+
+core::Status add_address(const std::string& name, core::Prefix addr) {
+  Netlink nl;
+  if (!nl.ok()) {
+    return fail(Errc::socket);
+  }
+  auto idx = ifindex(name);
+  if (!idx) {
+    return fail(idx.error());
+  }
   ifaddrmsg a{};
-  a.ifa_family = AF_INET;
+  a.ifa_family = family(addr.addr);
   a.ifa_prefixlen = addr.len;
+  // Nobody else is on the interface who could have the same address.
+  a.ifa_flags = addr.is_v4() ? 0 : IFA_F_NODAD;
   a.ifa_index = static_cast<std::uint32_t>(*idx);
-  auto am = message(RTM_NEWADDR, NLM_F_CREATE | NLM_F_REPLACE, a);
-  std::uint32_t ip = be32(addr.addr.value);
-  attr(am, IFA_LOCAL, &ip, sizeof(ip));
-  attr(am, IFA_ADDRESS, &ip, sizeof(ip));
-  return nl.request(am);
+  auto m = message(RTM_NEWADDR, NLM_F_CREATE | NLM_F_REPLACE, a);
+  addr_attr(m, IFA_LOCAL, addr.addr);
+  addr_attr(m, IFA_ADDRESS, addr.addr);
+  return nl.request(m);
 }
 
 namespace {
 
-core::Status dev_route(std::uint16_t type, std::uint16_t flags, const std::string& name, core::Ipv4Prefix dst) {
+core::Status dev_route(std::uint16_t type, std::uint16_t flags, const std::string& name, core::Prefix dst) {
   Netlink nl;
   if (!nl.ok()) {
     return fail(Errc::socket);
@@ -180,15 +205,14 @@ core::Status dev_route(std::uint16_t type, std::uint16_t flags, const std::strin
     return fail(idx.error());
   }
   rtmsg r{};
-  r.rtm_family = AF_INET;
+  r.rtm_family = family(dst.addr);
   r.rtm_dst_len = dst.len;
   r.rtm_table = RT_TABLE_MAIN;
   r.rtm_protocol = RTPROT_STATIC;
   r.rtm_scope = RT_SCOPE_LINK;
   r.rtm_type = RTN_UNICAST;
   auto rm = message(type, flags, r);
-  std::uint32_t net = be32(dst.network().value);
-  attr(rm, RTA_DST, &net, sizeof(net));
+  addr_attr(rm, RTA_DST, dst.network());
   std::uint32_t oif = static_cast<std::uint32_t>(*idx);
   attr(rm, RTA_OIF, &oif, sizeof(oif));
   return nl.request(rm);
@@ -196,11 +220,11 @@ core::Status dev_route(std::uint16_t type, std::uint16_t flags, const std::strin
 
 }
 
-core::Status add_route(const std::string& name, core::Ipv4Prefix dst) {
+core::Status add_route(const std::string& name, core::Prefix dst) {
   return dev_route(RTM_NEWROUTE, NLM_F_CREATE | NLM_F_REPLACE, name, dst);
 }
 
-core::Status del_route(const std::string& name, core::Ipv4Prefix dst) { return dev_route(RTM_DELROUTE, 0, name, dst); }
+core::Status del_route(const std::string& name, core::Prefix dst) { return dev_route(RTM_DELROUTE, 0, name, dst); }
 
 core::Status block_ipv6(bool on) {
   if (::access("/proc/sys/net/ipv6", F_OK) != 0) {
