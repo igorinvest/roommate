@@ -416,6 +416,20 @@ selection_not_stored() {
 }
 check split.selection_not_stored selection_not_stored
 
+# A restarted server knows no sessions: the client gets a new one, with the same address. The app says
+# "connecting", and the system does not use the tunnel's DNS, until the client says that it is connected.
+connected_after_server_restart() {
+  local before
+  before=$(grep -c ' connected ' "$STATE_DIR/roommate.log")
+  kill "$(cat "$STATE_DIR/roommated.pid")"
+  wait_for 50 bash -c "! ip netns exec $NS_S ip link show roommated0" || return 1
+  start_bg roommated "$NS_S" "$ROOMMATED" -c "$STATE_DIR/roommated.toml"
+  wait_for 50 ns "$NS_S" ip link show roommated0 || return 1
+  ns "$NS_S" sh "$HERE/../../packaging/lib/net-setup" roommated0 10.66.0.0/24
+  wait_for 150 bash -c "[[ \$(grep -c ' connected ' $STATE_DIR/roommate.log) -gt $before ]]" || { tail -5 "$STATE_DIR/roommate.log"; return 1; }
+}
+check client.connected_after_server_restart connected_after_server_restart
+
 stop_client() {
   kill -TERM "$(cat "$STATE_DIR/roommate.pid")"
   wait_for 50 bash -c "! kill -0 $(cat "$STATE_DIR/roommate.pid") 2>/dev/null"

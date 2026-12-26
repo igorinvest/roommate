@@ -343,11 +343,17 @@ void ClientCore::on_message(const proto::SessionInfo& m) {
     send(proto::RouteSelect{settings_.services});
   }
   if (!resumed) {
-    return;  // connected once the device is set up
+    new_session_ = true;  // connected once its address is known and the device is set up
+    return;
   }
   if (!transports_.quic_active()) {
     send(proto::to_ws(proto::SwitchReason::resumed));
   }
+  connected();
+}
+
+void ClientCore::connected() {
+  new_session_ = false;
   attempt_ = 0;
   log(Level::info, Event::client_connected, {{Field::addr, address_ ? address_->value : 0}});
   if (device_.opened()) {
@@ -431,6 +437,10 @@ void ClientCore::on_address(const std::vector<core::capsule::AssignedAddress>& a
   if (device_.address() && address_ && *address_ != *device_.address()) {
     bring_down();
   }
+  // A new session, as after a restart of the server, with the address from before: the device stays as it is.
+  if (new_session_ && device_.opened() && v4 != addresses.end()) {
+    connected();
+  }
   bring_up_when_ready();
 }
 
@@ -455,9 +465,7 @@ void ClientCore::bring_up_when_ready() {
     finish(st.error());
     return;
   }
-  attempt_ = 0;
-  log(Level::info, Event::client_connected, {{Field::addr, address_->value}});
-  status(ClientState::connected);
+  connected();
 }
 
 core::Status ClientCore::bring_up() {

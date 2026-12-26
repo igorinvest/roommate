@@ -52,6 +52,8 @@ private:
   void on_network_change();
   void check_connection();
   void on_switched();
+  // Signed in, and the device is set up.
+  void connected();
   void follow_network_dns();
 
   // Messages from the server.
@@ -130,6 +132,9 @@ private:
   std::optional<core::proto::CatalogReply> catalog_;
   std::string catalog_sha_;
   std::string requested_catalog_sha_;
+
+  // The server did not know the last session, and this one is not reported as connected yet.
+  bool new_session_ = false;
 
   // Failed attempts since the last time it worked, and connections lost since the start.
   unsigned attempt_ = 0;
