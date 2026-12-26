@@ -1,6 +1,6 @@
 # Architecture
 
-This page explains how Roommate VPN works inside. It follows one connection from the device to a website, and names no files: those are in the [source map](source-map.md). To run a server, see [Server](server.md); for what is protected and what is not, see [Security](../SECURITY.md).
+This page explains how Roommate VPN works inside. It follows one connection from the device to a website, and names no files: those are in the [source map](docs/source-map.md). To run a server, see [Server](docs/server.md); for what is protected and what is not, see [Security](SECURITY.md).
 
 ## The parts
 

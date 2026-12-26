@@ -46,14 +46,14 @@ See [Roommate for macOS and iOS](apps/Roommate%20Swift/README.md).
 |---|---|
 | Set up and run a server | [Server](docs/server.md) |
 | Look up a setting, or choose which services go through the VPN | [Settings](docs/configuration.md) |
-| Compare the ways to connect | [Ways in, compared](docs/ways-in.md) |
+| Compare the ways to connect | [Ways in, compared](ways-in.md) |
 | Build the app for macOS, iPhone and iPad | [Roommate for macOS and iOS](apps/Roommate%20Swift/README.md) |
 | Open websites through the server in Chrome, without the app | [Roommate for Chrome](apps/Roommate%20Browser/README.md) |
 | Build packages on one machine and install them on another | [Build packages](docs/packages.md) |
 | Release the app and server under your own name | [Release under your own name](docs/release.md) |
 | Manage a server from scripts | [Manage a server from programs](docs/scripting.md) |
 | Know what is protected and what is not | [Security](SECURITY.md) |
-| Understand or change the code | [Architecture](docs/architecture.md), [Source map](docs/source-map.md), [Tests](docs/testing.md) |
+| Understand or change the code | [Architecture](architecture.md), [Source map](docs/source-map.md), [Tests](docs/testing.md) |
 
 ## Licence
 

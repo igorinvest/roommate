@@ -1,6 +1,6 @@
 # Ways in, compared
 
-A way in is how a device reaches the server. There are four, and a server can offer several at once. This page compares them. How they work together is in [Architecture](architecture.md#ways-in); how to turn them on is in [Server](server.md#3-choose-how-clients-connect-optional).
+A way in is how a device reaches the server. There are four, and a server can offer several at once. This page compares them. How they work together is in [Architecture](architecture.md#ways-in); how to turn them on is in [Server](docs/server.md#3-choose-how-clients-connect-optional).
 
 REALITY, WebSocket and QUIC are for the Roommate app. The relay is for browsers and other programs that can use an encrypted proxy with a password. A **proxy** is a server that a program asks to connect to a website for it.
 
@@ -17,7 +17,7 @@ A **stream** is one connection to a website, carried inside the connection to th
 
 | | REALITY | WebSocket | QUIC | Relay |
 |---|---|---|---|---|
-| **Program** | The Roommate app | The Roommate app | The Roommate app | Chrome with the [Roommate extension](../apps/Roommate%20Browser/README.md), or a program that supports an HTTPS proxy with a password |
+| **Program** | The Roommate app | The Roommate app | The Roommate app | Chrome with the [Roommate extension](apps/Roommate%20Browser/README.md), or a program that supports an HTTPS proxy with a password |
 | **Can be the first connection** | Yes | Yes | No, only after signing in over WebSocket | Yes |
 | **Carries** | Everything | Everything | Everything | TCP only: websites, but no calls or ping |
 | **Covers** | The whole device, or chosen services | The same | The same | Only the program that uses it |
@@ -39,7 +39,7 @@ A **stream** is one connection to a website, carried inside the connection to th
 | **A stranger who connects** | That website | Your website, or "404 Not Found" | No website | "404 Not Found" |
 | **The first message** | Matches Chrome's | Matches Chrome's | Roommate's own | The browser's or program's own |
 
-Hiding is best effort for all of them; see [Security](../SECURITY.md#limits).
+Hiding is best effort for all of them; see [Security](SECURITY.md#limits).
 
 ## How it works inside
 
