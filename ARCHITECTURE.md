@@ -24,7 +24,7 @@ If the connection is lost, for example when a phone leaves Wi-Fi, the client con
 
 ## Ways in
 
-The example used REALITY. There are four ways in, and a server can offer several. [Ways in, compared](ways-in.md) sets them side by side.
+The example used REALITY. There are four ways in, and a server can offer several. [Ways in, compared](WAYS-IN.md) sets them side by side.
 
 | Way in | What it looks like from outside | How the server knows a client |
 |---|---|---|

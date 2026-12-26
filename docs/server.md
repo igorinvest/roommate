@@ -95,7 +95,7 @@ sudo roommated selftest
 
 You can skip this step: the server already accepts clients. What you choose here is what other people see when they open your server's address or look at its traffic.
 
-Clients connect over **REALITY**, which hides the server behind a website, or over **WebSocket**, an ordinary HTTPS connection that stays open. **QUIC** is the same tunnel over HTTP/3 on UDP; WebSocket clients try it on their own and go back when it does not get through. [Ways in, compared](../ways-in.md) lists the differences. Browsers can also connect without the app, over the [relay](#let-browsers-connect-without-the-app), next to any of these.
+Clients connect over **REALITY**, which hides the server behind a website, or over **WebSocket**, an ordinary HTTPS connection that stays open. **QUIC** is the same tunnel over HTTP/3 on UDP; WebSocket clients try it on their own and go back when it does not get through. [Ways in, compared](../WAYS-IN.md) lists the differences. Browsers can also connect without the app, over the [relay](#let-browsers-connect-without-the-app), next to any of these.
 
 These are alternatives. Choose one, or keep what the server has:
 

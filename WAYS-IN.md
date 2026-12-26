@@ -1,6 +1,6 @@
 # Ways in, compared
 
-A way in is how a device reaches the server. There are four, and a server can offer several at once. This page compares them. How they work together is in [Architecture](architecture.md#ways-in); how to turn them on is in [Server](docs/server.md#3-choose-how-clients-connect-optional).
+A way in is how a device reaches the server. There are four, and a server can offer several at once. This page compares them. How they work together is in [Architecture](ARCHITECTURE.md#ways-in); how to turn them on is in [Server](docs/server.md#3-choose-how-clients-connect-optional).
 
 REALITY, WebSocket and QUIC are for the Roommate app. The relay is for browsers and other programs that can use an encrypted proxy with a password. A **proxy** is a server that a program asks to connect to a website for it.
 

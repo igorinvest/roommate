@@ -1,6 +1,6 @@
 # Source map
 
-This page says which folder to open for what. How the parts work together is in [Architecture](../architecture.md); read that first.
+This page says which folder to open for what. How the parts work together is in [Architecture](../ARCHITECTURE.md); read that first.
 
 ## Programs
 
