@@ -359,6 +359,14 @@ core::Status ClientNetWatch::start(core::Loop& loop, std::function<void()> on_ch
     fd_ = -1;
     return fail(Errc::socket);
   }
+  // Our own routes are reported here too. Thousands at once are more than the queue holds; with an error for
+  // that, libuv would stop watching, and no later change of network would be noticed.
+  const int on = 1;
+  if (::setsockopt(fd_, SOL_NETLINK, NETLINK_NO_ENOBUFS, &on, sizeof(on)) != 0) {
+    ::close(fd_);
+    fd_ = -1;
+    return fail(Errc::socket);
+  }
   on_change_ = std::move(on_change);
   debounce_ = std::make_unique<core::Timer>(loop);
   poll_ = new uv_poll_t{};
