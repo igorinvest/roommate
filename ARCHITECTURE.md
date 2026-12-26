@@ -44,17 +44,20 @@ config:
 ---
 flowchart TD
   client["Client in the app"] -->|"TCP, looks like a visit to a website"| reality["REALITY"]
-  client -->|"TCP, an HTTPS connection"| websocket["WebSocket"]
-  client -->|"UDP, after signing in over WebSocket"| quic["QUIC"]
+  client -->|"TCP, an HTTPS connection; then UDP, if it gets through"| https
   browser["Browser"] -->|"TCP, an HTTPS connection"| relay["Relay"]
+  subgraph https[" "]
+    direction LR
+    websocket["WebSocket"] -->|"token"| quic["QUIC"]
+  end
   reality -->|"stamp is valid, user signs in"| session["Session<br/>the user, the address in the VPN, the chosen services"]
-  websocket -->|"path is right, user signs in"| session
-  quic -->|"token is valid"| session
+  https -->|"path is right, user signs in; for QUIC, token is valid"| session
   session -->|"IP packets: calls, ping, everything else"| packets["Packets<br/>the server's tunnel interface"]
   session -->|"bytes of TCP connections: most websites"| streams["Streams<br/>one connection to a website for each"]
   relay --->|"key is right: one stream for each request"| streams
   packets -->|"Linux sends them on"| internet["Internet"]
   streams -->|"the server connects itself"| internet
+  style https fill:transparent,stroke:#888
 ```
 
 Answers come back the same way.
