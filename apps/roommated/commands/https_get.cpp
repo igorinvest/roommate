@@ -13,6 +13,7 @@ namespace roommated {
 namespace {
 
 constexpr std::size_t max_body = 16u << 20;
+constexpr int max_redirects = 5;
 
 struct Url {
   std::string host;
@@ -72,9 +73,23 @@ std::optional<std::string> dechunk(std::string_view body) {
   }
 }
 
+// A header's value, or empty. `head` has the status line and the headers.
+std::string_view header(std::string_view head, std::string_view name) {
+  while (!head.empty()) {
+    const auto eol = head.find("\r\n");
+    const auto line = head.substr(0, eol);
+    head.remove_prefix(eol == std::string_view::npos ? head.size() : eol + 2);
+    const auto colon = line.find(':');
+    if (colon != std::string_view::npos && roommate::core::ascii_lower(line.substr(0, colon)) == name) {
+      return roommate::core::trim(line.substr(colon + 1));
+    }
+  }
+  return {};
 }
 
-std::optional<std::string> https_get(const std::string& url, const std::filesystem::path& ca, std::string& error) {
+// The page, or where it moved to in `moved`.
+std::optional<std::string> get_one(const std::string& url, const std::filesystem::path& ca, std::string& moved,
+                                   std::string& error) {
   auto u = parse_url(url);
   if (!u) {
     error = "bad URL";
@@ -104,21 +119,51 @@ std::optional<std::string> https_get(const std::string& url, const std::filesyst
   }
   const auto sp = raw.find(' ');
   const int status = sp != std::string::npos ? std::atoi(raw.c_str() + sp + 1) : 0;
+  const auto head = std::string_view(raw).substr(0, head_end);
+  if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+    moved = header(head, "location");
+    if (moved.starts_with("/") && !moved.starts_with("//")) {
+      moved = "https://" + u->host + (u->port == 443 ? "" : ":" + std::to_string(u->port)) + moved;
+    }
+    if (!moved.starts_with("https://")) {
+      moved.clear();
+      error = "redirected to something that is not https://";
+    }
+    return std::nullopt;
+  }
   if (status != 200) {
     error = "HTTP status " + std::to_string(status);
     return std::nullopt;
   }
-  const std::string head = roommate::core::ascii_lower(std::string_view(raw).substr(0, head_end));
   std::string body = raw.substr(head_end + 4);
-  if (head.find("transfer-encoding: chunked") != std::string::npos) {
+  if (roommate::core::ascii_lower(header(head, "transfer-encoding")) == "chunked") {
     auto d = dechunk(body);
     if (!d) {
       error = "malformed chunked response";
       return std::nullopt;
     }
     body = std::move(*d);
+  } else if (const auto length = header(head, "content-length");
+             !length.empty() && length != std::to_string(body.size())) {
+    error = "the connection broke before the end";
+    return std::nullopt;
   }
   return body;
+}
+
+}
+
+std::optional<std::string> https_get(const std::string& url, const std::filesystem::path& ca, std::string& error) {
+  std::string at = url;
+  for (int i = 0; i <= max_redirects; ++i) {
+    std::string moved;
+    if (auto body = get_one(at, ca, moved, error); body || moved.empty()) {
+      return body;
+    }
+    at = std::move(moved);
+  }
+  error = "too many redirects";
+  return std::nullopt;
 }
 
 }

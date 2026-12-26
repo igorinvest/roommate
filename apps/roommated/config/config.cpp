@@ -442,7 +442,15 @@ const Entry entries[] = {
        auto e = text(n, d.c.ripe_url);
        return e.empty() && !d.c.ripe_url.starts_with("https://") ? "expected an https:// URL" : e;
      }},
-    {{"routing", "sources_ca", SettingKind::text, "", "Trusted certificates for range downloads; empty: the system's."},
+    {{"routing", "lists_url", SettingKind::text,
+      "https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat_plain.yml",
+      "Where the community lists of sites are downloaded from."},
+     false,
+     +[](const toml::node& n, Draft& d) -> std::string {
+       auto e = text(n, d.c.lists_url);
+       return e.empty() && !d.c.lists_url.starts_with("https://") ? "expected an https:// URL" : e;
+     }},
+    {{"routing", "sources_ca", SettingKind::text, "", "Trusted certificates for downloads; empty: the system's."},
      false,
      +[](const toml::node& n, Draft& d) { return path(n, d.c.sources_ca); }},
     {{"routing", "resolver", SettingKind::text, "",

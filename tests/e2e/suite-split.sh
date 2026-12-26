@@ -70,6 +70,7 @@ mode = \"listed\"
 catalog = \"$CATALOG\"
 ranges = \"$RANGES\"
 ripe_url = \"https://sources.test:8443/as{asn}.json\"
+lists_url = \"https://sources.test:8443/lists.yml\"
 sources_ca = \"$PKI/ca.crt\""
 EXTRA_CLIENT_TOML='routing = "listed"
 services = ["svc-two", "svc-name"]'
@@ -341,6 +342,30 @@ added_reaches_client() {
   "$ROOMMATED" -c "$STATE_DIR/roommated.toml" reload
 }
 check catalog.added_service_reaches_client added_reaches_client
+
+community_sites() { "$ROOMMATED" -c "$STATE_DIR/roommated.toml" catalog list --json | jq -c '.services[] | select(.id == "listed-app") | .domains'; }
+
+# The sites of a followed list change with it, but not when most of them are gone.
+follows_community_list() {
+  local rc=0
+  write_sources 203.0.113.128/27 203.0.113.224/27
+  printf '  - name: "app"\n      - "domain:one.test"\n      - "domain:three.test"\n' >"$SOURCES/lists.yml"
+  "$ROOMMATED" -c "$STATE_DIR/roommated.toml" catalog add "Listed app" one.test --list app || return 1
+  refresh || rc=1
+  [[ $(community_sites) == '["one.test","three.test"]' ]] || rc=1
+  printf '  - name: "app"\n      - "domain:other.test"\n' >"$SOURCES/lists.yml"
+  refresh && rc=1
+  [[ $(community_sites) == '["one.test","three.test"]' ]] || rc=1
+  rm "$SOURCES/lists.yml"
+  refresh && rc=1
+  [[ $(community_sites) == '["one.test","three.test"]' ]] || rc=1
+  "$ROOMMATED" -c "$STATE_DIR/roommated.toml" catalog remove listed-app || rc=1
+  grep -q 'one\.test' "$CATALOG" "$RANGES" && rc=1
+  community_sites
+  tail -5 "$STATE_DIR/refresh.log"
+  return $rc
+}
+check catalog.follows_community_list follows_community_list
 
 huge_not_routed() {
   set_services '"svc-two", "svc-huge"'

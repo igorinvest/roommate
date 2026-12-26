@@ -1,0 +1,21 @@
+lists:
+  - name: "music"
+    length: 9
+    rules:
+      - "domain:music.test"
+      - "domain:cdn.music.test:@ads"
+      - "full:Player.Example:@cn,@ads"
+      - "regexp:^music[0-9]+\\.test$"
+      - "keyword:music"
+      - "domain:com"
+      - "domain:a_b.test"
+      - "domain:192.0.2.1"
+      - "domain:notmusic.test"
+  - name: "music-more"
+    length: 1
+    rules:
+      - "domain:other.test"
+  - name: "patterns"
+    length: 1
+    rules:
+      - "regexp:^x$"

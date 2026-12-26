@@ -207,8 +207,18 @@ Got<admin::SettingDoc> Roommated::import_certificate(const std::string& pem) {
 
 Got<admin::CatalogDoc> Roommated::catalog() { return json<admin::CatalogDoc>({"catalog", "list", "--json"}); }
 
-Got<admin::ServiceAddedDoc> Roommated::add_service(const std::string& name, const std::string& addresses) {
-  return json<admin::ServiceAddedDoc>({"catalog", "add", name, addresses, "--json"}, {0, 4});
+Got<admin::ServiceAddedDoc> Roommated::add_service(const std::string& name, const std::string& addresses,
+                                                   const std::string& list) {
+  std::vector<std::string> args{"catalog", "add", name, addresses};
+  if (!list.empty()) {
+    args.insert(args.end(), {"--list", list});
+  }
+  args.emplace_back("--json");
+  return json<admin::ServiceAddedDoc>(args, {0, 4});
+}
+
+Got<admin::ServiceRemovedDoc> Roommated::remove_service(const std::string& id) {
+  return json<admin::ServiceRemovedDoc>({"catalog", "remove", id, "--json"}, {0, 4});
 }
 
 Got<admin::RefreshDoc> Roommated::refresh_catalog() {

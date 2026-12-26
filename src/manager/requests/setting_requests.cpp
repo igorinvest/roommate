@@ -47,7 +47,7 @@ bool SettingRequests::handle(const AppRequest& q, const ServerRecord& r) {
       {"settings.list", &SettingRequests::list},      {"settings.set", &SettingRequests::set},
       {"settings.unset", &SettingRequests::unset},    {"settings.certificate", &SettingRequests::import_certificate},
       {"catalog.list", &SettingRequests::catalog},    {"catalog.refresh", &SettingRequests::refresh_catalog},
-      {"catalog.add", &SettingRequests::add_service},
+      {"catalog.add", &SettingRequests::add_service}, {"catalog.remove", &SettingRequests::remove_service},
   };
   return dispatch(*this, handlers, q, r);
 }
@@ -80,11 +80,20 @@ void SettingRequests::catalog(const AppRequest& q, const ServerRecord& r) {
 
 void SettingRequests::add_service(const AppRequest& q, const ServerRecord& r) {
   const auto out = core_.with<admin::ServiceAddedDoc>(
-      r, [&](Roommated& rm) { return rm.add_service(q.name.value_or(""), q.value); });
+      r, [&](Roommated& rm) { return rm.add_service(q.name.value_or(""), q.value, q.list); });
   if (!out) {
     return core_.answers().error(q.id, error_out(out.error()));
   }
   core_.answers().reply(q.id, ServiceAdded{out->service, warning(out->applied)});
+  core_.refresh(r);
+}
+
+void SettingRequests::remove_service(const AppRequest& q, const ServerRecord& r) {
+  const auto out = core_.with<admin::ServiceRemovedDoc>(r, [&](Roommated& rm) { return rm.remove_service(q.service); });
+  if (!out) {
+    return core_.answers().error(q.id, error_out(out.error()));
+  }
+  core_.answers().reply(q.id, ServiceRemoved{out->id, warning(out->applied)});
   core_.refresh(r);
 }
 

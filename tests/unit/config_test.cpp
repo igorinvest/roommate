@@ -95,6 +95,7 @@ TEST(ServerConfig, EachKeyNamesItselfWhenWrong) {
       {base + ws_on + "[routing]\nresolver = \"x\"\n", "routing.resolver"},
       {base + ws_on + "[routing]\nfake_range = \"10.0.0.0/30\"\n", "routing.fake_range"},
       {base + ws_on + "[routing]\nripe_url = \"http://x\"\n", "routing.ripe_url"},
+      {base + ws_on + "[routing]\nlists_url = \"http://x\"\n", "routing.lists_url"},
       {base + ws_on + "[log]\nlevel = \"loud\"\n", "log.level"},
       {base + ws_on + "[log]\nformat = \"json\"\n", "log.format"},
       {base + ws_on + "[log]\nstats_interval_s = -1\n", "log.stats_interval_s"},

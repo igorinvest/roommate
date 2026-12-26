@@ -5,7 +5,9 @@
 #include <filesystem>
 
 #include "commands/catalog_edit.hpp"
+#include "config/community_lists.hpp"
 #include "config/ranges.hpp"
+#include "fs.hpp"
 
 using namespace roommated;
 using roommate::core::Ipv4Prefix;
@@ -120,4 +122,74 @@ TEST(CatalogAdd, RefusesWhatWouldNotWork) {
   EXPECT_TRUE(refused("New", "a.example", "version = ")) << "a broken file is not made longer";
   EXPECT_TRUE(refused("New", "a.example", "version = \"1\"\nservice = []\n"));
   EXPECT_FALSE(refused("Quote \" and \\", "a.example", file));
+}
+
+TEST(CommunityLists, OnlySitesOfThatListAreTaken) {
+  const auto file = roommate::app::read_file(std::string(ROOMMATE_TEST_DATA) + "/community-lists.yml");
+  ASSERT_TRUE(file);
+  const auto sites = community_sites(*file, "music");
+  ASSERT_TRUE(sites) << sites.error();
+  EXPECT_EQ(*sites, (std::vector<std::string>{"music.test", "notmusic.test", "player.example"}));
+  EXPECT_FALSE(community_sites(*file, "musi"));
+  EXPECT_FALSE(community_sites(*file, "Music"));
+  EXPECT_FALSE(community_sites(*file, "patterns")) << "a list without sites would empty the service";
+  EXPECT_FALSE(community_sites("<html>\"music\"</html>", "music"));
+  EXPECT_FALSE(community_sites("", "music"));
+  std::string big = "  - name: \"big\"\n";
+  for (std::size_t i = 0; i <= max_community_sites; ++i) {
+    big += "      - \"domain:s" + std::to_string(i) + ".test\"\n";
+  }
+  EXPECT_FALSE(community_sites(big, "big"));
+}
+
+TEST(CommunityLists, LostSitesCountAndNewOnesDoNot) {
+  EXPECT_DOUBLE_EQ(missing_share({}, {"a.test"}), 0.0);
+  EXPECT_DOUBLE_EQ(missing_share({"a.test"}, {"a.test", "b.test", "c.test"}), 0.0);
+  EXPECT_DOUBLE_EQ(missing_share({"a.test", "b.test"}, {"b.test"}), 0.5);
+  EXPECT_DOUBLE_EQ(missing_share({"a.test"}, {}), 1.0);
+}
+
+TEST(CommunityLists, DownloadedSitesCountOnlyForTheListTheyCameFrom) {
+  CatalogFile::Service svc;
+  svc.domains = {"typed.test"};
+  svc.list = "music";
+  RangesEntry saved;
+  saved.list = "music";
+  EXPECT_EQ(sites_now(svc, nullptr), svc.domains);
+  EXPECT_EQ(sites_now(svc, &saved), svc.domains) << "nothing downloaded must not empty the service";
+  saved.domains = {"new.test"};
+  EXPECT_EQ(sites_now(svc, &saved), saved.domains);
+  svc.list = "video";
+  EXPECT_EQ(sites_now(svc, &saved), svc.domains);
+  svc.list = "";
+  EXPECT_EQ(sites_now(svc, &saved), svc.domains);
+}
+
+TEST(CatalogAdd, RefusesABadListName) {
+  for (const auto* bad : {"a b", "a\"", "A", "../x", "a\nb"}) {
+    EXPECT_FALSE(add_service("version = \"1\"\n", "c.toml", "New", "a.example", bad)) << bad;
+  }
+}
+
+TEST(CatalogRemove, LeavesEverythingElseAsItWas) {
+  const std::string head = "# mine\nversion = \"1\"\n\n";
+  const std::string one = "[[service]]\nid = \"one\"\nname = \"One\"  # [note]\n\n";
+  const std::string two =
+      "  [[service]]\nname = \"Two\"\nid = \"two\"\ndomains = [\"a.test\", # [[service]]\n  \"b.test\"]\n"
+      "asn = [\n64500]\n\n";
+  const std::string three = "# about three\n[[service]]\nid = \"three\"\ndefault = false\n";
+  const auto all = head + one + two + three;
+  const auto without = [&](const char* id) { return remove_service(all, "c.toml", id).value_or("refused"); };
+  EXPECT_EQ(without("one"), head + two + three);
+  EXPECT_EQ(without("two"), head + one + three);
+  EXPECT_EQ(without("three"), head + one + two + "# about three\n");
+  const auto last = remove_service("version = \"1\"\n[[service]]\nid = \"one\"", "c.toml", "one");
+  EXPECT_EQ(last.value_or("refused"), "version = \"1\"\n");
+}
+
+TEST(CatalogRemove, RefusesWhatItCannotDoSafely) {
+  EXPECT_FALSE(remove_service("version = \"1\"\n", "c.toml", "one"));
+  EXPECT_FALSE(remove_service("version = \"1\"\n[[service]]\nid = \"one\"\nname = \"Two\"\n", "c.toml", "Two"));
+  EXPECT_FALSE(remove_service("version = ", "c.toml", "one"));
+  EXPECT_FALSE(remove_service("version = \"1\"\nservice = [{id = \"one\"}, {id = \"two\"}]\n", "c.toml", "one"));
 }

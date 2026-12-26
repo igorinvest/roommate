@@ -338,9 +338,9 @@ TEST(AdminJson, CatalogListShowsServicesWithTheirRanges) {
   EXPECT_EQ(r.out,
             "{\"version\":\"7\",\"services\":["
             "{\"id\":\"one\",\"name\":\"One\",\"default\":true,\"domains\":[\"one.test\"],\"prefixes\":1,"
-            "\"downloads\":false,\"ranges\":0,\"updated\":0},"
+            "\"downloads\":false,\"ranges\":0,\"updated\":0,\"addresses\":[\"192.0.2.0/24\"],\"list\":\"\"},"
             "{\"id\":\"two\",\"name\":\"Two\",\"default\":false,\"domains\":[\"two.test\"],\"prefixes\":0,"
-            "\"downloads\":true,\"ranges\":2,\"updated\":1700000000}]}\n");
+            "\"downloads\":true,\"ranges\":2,\"updated\":1700000000,\"addresses\":[\"AS64500\"],\"list\":\"\"}]}\n");
 }
 
 TEST(AdminJson, RefusedServiceLeavesTheCatalogAsItWas) {
@@ -350,7 +350,8 @@ TEST(AdminJson, RefusedServiceLeavesTheCatalogAsItWas) {
   // The first one makes the file.
   auto r = run(catalog_command, cfg, {"add", "One", "one.test", "AS64500", "--json"});
   EXPECT_NE(r.out.find("{\"service\":{\"id\":\"one\",\"name\":\"One\",\"default\":true,\"domains\":[\"one.test\"],"
-                       "\"prefixes\":0,\"downloads\":true,\"ranges\":0,\"updated\":0},\"applied\":{"),
+                       "\"prefixes\":0,\"downloads\":true,\"ranges\":0,\"updated\":0,\"addresses\":[\"AS64500\"],"
+                       "\"list\":\"\"},\"applied\":{"),
             std::string::npos)
       << r.out;
   const auto before = roommate::app::read_file(catalog);
@@ -359,6 +360,30 @@ TEST(AdminJson, RefusedServiceLeavesTheCatalogAsItWas) {
   EXPECT_EQ(r.code, roommate::app::exit_config);
   EXPECT_TRUE(r.out.starts_with("{\"error\":")) << r.out;
   EXPECT_EQ(roommate::app::read_file(catalog), before);
+}
+
+TEST(AdminJson, RemovedServiceTakesItsDownloadsWithIt) {
+  TempDir t;
+  const auto catalog = t.dir / "catalog.toml";
+  const auto ranges = t.dir / "ranges.toml";
+  const auto cfg =
+      make_server(t, "[routing]\ncatalog = \"" + catalog.string() + "\"\nranges = \"" + ranges.string() + "\"\n");
+  run(catalog_command, cfg, {"add", "One", "one.test", "--list", "one", "--json"});
+  run(catalog_command, cfg, {"add", "Two", "two.test", "--json"});
+  ASSERT_TRUE(save_ranges(ranges, {{"one", {1, {}, "one", {"new.test"}}}, {"two", {1, {}}}}));
+  auto r = run(catalog_command, cfg, {"list", "--json"});
+  EXPECT_NE(r.out.find("\"domains\":[\"new.test\"]"), std::string::npos) << r.out;
+  const auto before = roommate::app::read_file(catalog);
+  r = run(catalog_command, cfg, {"remove", "none", "--json"});
+  EXPECT_EQ(r.code, roommate::app::exit_config);
+  EXPECT_TRUE(r.out.starts_with("{\"error\":")) << r.out;
+  EXPECT_EQ(roommate::app::read_file(catalog), before);
+  r = run(catalog_command, cfg, {"remove", "one", "--json"});
+  EXPECT_TRUE(r.out.starts_with("{\"id\":\"one\",\"applied\":{")) << r.out;
+  const auto left = load_ranges(ranges);
+  ASSERT_TRUE(left);
+  EXPECT_FALSE(left->contains("one")) << "a new service with this id would start with old sites";
+  EXPECT_TRUE(left->contains("two"));
 }
 
 TEST(AdminJson, CatalogTooLongForQuicIsRefused) {

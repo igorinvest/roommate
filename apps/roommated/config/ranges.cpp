@@ -7,6 +7,7 @@
 
 #include <toml++/toml.hpp>
 
+#include "config/toml_edit.hpp"
 #include "core/base/ranges.hpp"
 #include "fs.hpp"
 
@@ -117,6 +118,14 @@ std::expected<RangesFile, AppError> load_ranges(const std::filesystem::path& pat
           }
         }
       }
+      e.list = (*t)["list"].value_or(std::string{});
+      if (auto* arr = (*t)["domains"].as_array()) {
+        for (const auto& x : *arr) {
+          if (auto v = x.value<std::string>()) {
+            e.domains.push_back(std::move(*v));
+          }
+        }
+      }
       out[std::string(id.str())] = std::move(e);
     }
   }
@@ -126,19 +135,30 @@ std::expected<RangesFile, AppError> load_ranges(const std::filesystem::path& pat
 bool save_ranges(const std::filesystem::path& path, const RangesFile& in) {
   std::ostringstream o;
   for (const auto& [id, e] : in) {
-    o << "[service." << id << "]\nupdated = " << e.updated << "\nprefixes = " << prefix_list(e.prefixes) << "\n\n";
+    o << "[service." << id << "]\nupdated = " << e.updated << "\nprefixes = " << prefix_list(e.prefixes) << "\n";
+    if (!e.list.empty()) {
+      o << "list = " << toml_str(e.list) << "\ndomains = " << toml_strs(e.domains) << "\n";
+    }
+    o << "\n";
   }
   std::error_code ec;
   std::filesystem::create_directories(path.parent_path(), ec);
   return roommate::app::write_file_like(path, o.str(), 0644);
 }
 
+const std::vector<std::string>& sites_now(const CatalogFile::Service& svc, const RangesEntry* saved) {
+  const bool follows = saved != nullptr && !svc.list.empty() && saved->list == svc.list && !saved->domains.empty();
+  return follows ? saved->domains : svc.domains;
+}
+
 void merge_ranges(CatalogFile& catalog, const RangesFile& ranges) {
   for (auto& svc : catalog.services) {
-    if (svc.asns.empty() && svc.ranges_urls.empty()) {
+    const auto it = ranges.find(svc.id);
+    if (it == ranges.end()) {
       continue;
     }
-    if (auto it = ranges.find(svc.id); it != ranges.end()) {
+    svc.domains = std::vector<std::string>(sites_now(svc, &it->second));
+    if (!svc.asns.empty() || !svc.ranges_urls.empty()) {
       svc.prefixes.insert(svc.prefixes.end(), it->second.prefixes.begin(), it->second.prefixes.end());
     }
   }

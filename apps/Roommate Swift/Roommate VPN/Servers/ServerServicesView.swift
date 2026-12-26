@@ -8,6 +8,7 @@ struct ServerServicesView: View {
     @State private var refresh: CatalogRefresh?
     @State private var busy = false
     @State private var adding = false
+    @State private var shown: Catalog.Service?
 
     /// The server sends everything through, so the list is not used.
     private var everything: Bool { server.status?.routing == "full" }
@@ -23,29 +24,21 @@ struct ServerServicesView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     List(c.services) { s in
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack {
-                                Text(s.name)
-                                Spacer()
-                                if let r = refresh?.services.first(where: { $0.id == s.id }) {
-                                    Text(resultWords(r.result)).font(.caption)
-                                        .foregroundStyle(r.result == "updated" ? Theme.on : Theme.busy)
-                                }
-                            }
-                            Text(detail(s)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }
+                        Button { shown = s } label: { row(s) }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Shows its sites")
                     }
                 }
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             HStack {
-                Text("The catalog is a file on the server (routing.catalog). Address ranges are downloaded once a day.")
+                Text("The catalog is a file on the server (routing.catalog). Address ranges and community lists are updated once a day.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
-                Button("Refresh Ranges Now") { Task { await refreshRanges() } }.disabled(busy)
+                Button("Refresh Now") { Task { await refreshRanges() } }.disabled(busy)
                 if !everything {
                     Button("Add Site or App…") { adding = true }.disabled(busy || catalog == nil)
                 }
@@ -62,10 +55,33 @@ struct ServerServicesView: View {
             }
             .environmentObject(manager)
         }
+        .sheet(item: $shown) { service in
+            ServiceView(server: server, service: service) { Task { await load() } }
+                .environmentObject(manager)
+        }
+    }
+
+    private func row(_ s: Catalog.Service) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text(s.name)
+                    Spacer()
+                    if let r = refresh?.services.first(where: { $0.id == s.id }) {
+                        Text(resultWords(r.result)).font(.caption)
+                            .foregroundStyle(r.result == "updated" ? Theme.on : Theme.busy)
+                    }
+                }
+                Text(detail(s)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary).accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
     }
 
     private func detail(_ s: Catalog.Service) -> String {
-        var parts = ["\(s.domains.count) domains"]
+        var parts = [s.domains.count == 1 ? "1 site" : "\(s.domains.count) sites"]
+        if !s.list.isEmpty { parts.append("kept up to date") }
         if s.downloads { parts.append("\(s.ranges) address ranges") }
         if s.prefixes > 0 { parts.append("\(s.prefixes) fixed ranges") }
         if s.updated > 0 {
@@ -78,8 +94,8 @@ struct ServerServicesView: View {
         switch r {
         case "updated": return "updated"
         case "failed": return "download failed"
-        case "too_many": return "too many ranges"
-        case "held_back": return "held back (shrank too much)"
+        case "too_many": return "too many ranges or sites"
+        case "held_back": return "held back (changed too much)"
         default: return r
         }
     }
@@ -115,11 +131,20 @@ struct AddServiceView: View {
 
     @State private var name = ""
     @State private var addresses = ""
+    /// The list that was picked in the search.
+    @State private var picked: CommunityLists.List?
+    /// The server keeps the sites as they are in that list.
+    @State private var follow = false
     @State private var busy = false
     @State private var error: String?
 
+    /// Commas and spaces work too, for a pasted list.
+    private var entries: [String] {
+        addresses.split { $0.isWhitespace || $0 == "," || $0 == ";" }.map(String.init)
+    }
+
     private var ready: Bool {
-        ![name, addresses].contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !entries.isEmpty
     }
 
     var body: some View {
@@ -127,19 +152,27 @@ struct AddServiceView: View {
             Text("Add a site or app to \(server.name)").font(.headline)
             CommunitySearch { list in
                 name = list.name
-                addresses = list.sites.joined(separator: ", ")
+                picked = list
+                follow = true
+                addresses = list.sites.joined(separator: "\n")
                 error = nil
             }
             TextField("Name", text: $name, prompt: Text("Wikipedia"))
-            TextField("Sites", text: $addresses, prompt: Text("wikipedia.org, wikimedia.org"), axis: .vertical)
-                .lineLimit(3...8)
-                .autocorrectionDisabled()
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                .keyboardType(.URL)
-                #endif
-            Text("Every site it uses, separated by commas. Subdomains are included. For an app that connects to addresses directly, add its IPv4 ranges (203.0.113.0/24) or network number (AS64500) too.")
-                .settingsFooter()
+            if let picked {
+                Toggle("Keep up to date from the community list", isOn: $follow)
+                    .onChange(of: follow) { on in
+                        if on { addresses = picked.sites.joined(separator: "\n") }
+                    }
+            }
+            if follow {
+                SitesText(text: addresses)
+                Text("The server updates these sites once a day. To change them yourself, turn this off.")
+                    .settingsFooter()
+            } else {
+                SitesEditor(text: $addresses)
+                Text("Every site it uses, one per line. Subdomains are included. For an app that connects to addresses directly, add its IPv4 ranges (203.0.113.0/24) or network number (AS64500) too.")
+                    .settingsFooter()
+            }
             Text("Connected devices get it at once. People who chose their services themselves turn it on in their app.")
                 .settingsFooter()
             if let error { Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
@@ -164,10 +197,130 @@ struct AddServiceView: View {
             defer { busy = false }
             do {
                 let r: ServiceAdded = try await manager.send(
-                    ["do": "catalog.add", "server": server.id, "name": name, "value": addresses])
+                    ["do": "catalog.add", "server": server.id, "name": name, "value": entries.joined(separator: ", "),
+                     "list": follow ? picked?.id ?? "" : ""])
                 if !r.warning.isEmpty { manager.lastError = r.warning }
                 dismiss()
                 added(r.service)
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+}
+
+/// A list of sites, one per line. It keeps its height and scrolls, so a long list can be read and edited.
+struct SitesEditor: View {
+    @Binding var text: String
+
+    var body: some View {
+        TextEditor(text: $text)
+            .font(.body)
+            .autocorrectionDisabled()
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            .keyboardType(.URL)
+            #endif
+            .scrollContentBackground(.hidden)
+            .overlay(alignment: .topLeading) {
+                if text.isEmpty {
+                    Text(verbatim: "wikipedia.org\nwikimedia.org")
+                        .foregroundStyle(.tertiary)
+                        #if os(iOS)
+                        .padding(.top, 8)
+                        #endif
+                        .padding(.leading, 5)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.vertical, 6)
+            .padding(.horizontal, 3)
+            .frame(height: 170)
+            .background(.background, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary))
+            .accessibilityLabel("Sites")
+    }
+}
+
+/// The same list when it cannot be changed; it still scrolls, and its text can be selected.
+struct SitesText: View {
+    var text: String
+
+    var body: some View {
+        ScrollView {
+            Text(verbatim: text)
+                .textSelection(.enabled)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 6)
+                .padding(.horizontal, 8)
+        }
+        .frame(height: 170)
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary))
+        .accessibilityLabel("Sites")
+    }
+}
+
+// MARK: - View and delete
+
+/// What a service consists of. It is not edited: to change one, copy its sites, delete it and add it again.
+struct ServiceView: View {
+    @EnvironmentObject private var manager: ServerManager
+    @Environment(\.dismiss) private var dismiss
+    var server: ServerInfo
+    var service: Catalog.Service
+    var deleted: () -> Void
+
+    @State private var confirming = false
+    @State private var busy = false
+    @State private var copied = false
+    @State private var error: String?
+
+    private var sites: String { (service.domains + service.addresses).joined(separator: "\n") }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(service.name).font(.headline)
+            SitesText(text: sites)
+            Text(service.list.isEmpty
+                 ? "These sites do not change by themselves. To change them, copy them, delete the service and add it again."
+                 : "The server updates these sites once a day from the community list “\(service.list)”.")
+                .settingsFooter()
+            if let error { Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+            HStack {
+                Button("Delete…", role: .destructive) { confirming = true }.disabled(busy)
+                Button(copied ? "Copied" : "Copy Sites") {
+                    copyToClipboard(sites)
+                    copied = true
+                }
+                if busy { ProgressView().controlSize(.small) }
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        #if os(macOS)
+        .frame(width: 440)
+        #endif
+        .confirmationDialog("Delete \(service.name) from \(server.name)?", isPresented: $confirming) {
+            Button("Delete", role: .destructive, action: delete)
+        } message: {
+            Text("Connected devices stop sending it through this server at once.")
+        }
+    }
+
+    private func delete() {
+        busy = true
+        error = nil
+        Task {
+            defer { busy = false }
+            do {
+                let r: ServiceRemoved = try await manager.send(
+                    ["do": "catalog.remove", "server": server.id, "service": service.id])
+                if !r.warning.isEmpty { manager.lastError = r.warning }
+                dismiss()
+                deleted()
             } catch {
                 self.error = error.localizedDescription
             }

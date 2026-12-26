@@ -99,6 +99,10 @@ struct AppRequest {
   std::string pending;
   std::string setting;
   std::string value;
+  // catalog.add: the community list the service follows; empty: none.
+  std::string list;
+  // catalog.remove: the service's id.
+  std::string service;
   // settings.set with several settings: all of them are saved, or none.
   std::map<std::string, std::string> changes;
   std::string fingerprint;
@@ -205,6 +209,11 @@ struct ServiceAdded {
   std::string warning;  // as in UserChange
 };
 
+struct ServiceRemoved {
+  std::string id;
+  std::string warning;  // as in UserChange
+};
+
 struct AddResult {
   std::string server;
   std::string server_name;
@@ -282,8 +291,8 @@ struct glz::meta<roommate::manager::AppRequest> {
   static constexpr auto value =
       object("id", &T::id, "do", &T::what, "server", &T::server, "servers", &T::servers, "name", &T::name, "label",
              &T::label, "address", &T::address, "host", &T::host, "port", &T::port, "user", &T::user, "key", &T::key,
-             "pending", &T::pending, "setting", &T::setting, "value", &T::value, "changes", &T::changes, "fingerprint",
-             &T::fingerprint, "to", &T::to, "limited", &T::limited);
+             "pending", &T::pending, "setting", &T::setting, "value", &T::value, "list", &T::list, "service",
+             &T::service, "changes", &T::changes, "fingerprint", &T::fingerprint, "to", &T::to, "limited", &T::limited);
 };
 
 template <>

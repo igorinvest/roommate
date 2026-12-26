@@ -19,6 +19,7 @@ private:
   void import_certificate(const AppRequest& q, const ServerRecord& r);
   void catalog(const AppRequest& q, const ServerRecord& r);
   void add_service(const AppRequest& q, const ServerRecord& r);
+  void remove_service(const AppRequest& q, const ServerRecord& r);
   void refresh_catalog(const AppRequest& q, const ServerRecord& r);
 
   using Change = std::function<Got<admin::SettingDoc>(Roommated&)>;

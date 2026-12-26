@@ -166,7 +166,7 @@ struct SettingListDoc {
   std::optional<WebsiteDoc> website;          // when the configuration is valid
 };
 
-// catalog list / add / refresh
+// catalog list / add / remove / refresh
 struct ServiceDoc {
   std::string id;
   std::string name;
@@ -178,6 +178,10 @@ struct ServiceDoc {
   bool downloads = false;
   std::size_t ranges = 0;
   std::int64_t updated = 0;
+  // The network numbers and prefixes in the catalog, as `catalog add` takes them.
+  std::vector<std::string> addresses;
+  // The community list the domains come from, or empty.
+  std::string list;
 };
 
 struct CatalogDoc {
@@ -187,6 +191,11 @@ struct CatalogDoc {
 
 struct ServiceAddedDoc {
   ServiceDoc service;
+  AppliedDoc applied;
+};
+
+struct ServiceRemovedDoc {
+  std::string id;
   AppliedDoc applied;
 };
 
@@ -325,7 +334,7 @@ struct glz::meta<roommate::admin::ListedSettingDoc> {
 template <>
 struct glz::meta<roommate::admin::ServiceDoc> {
   using T = roommate::admin::ServiceDoc;
-  static constexpr auto value =
-      object("id", &T::id, "name", &T::name, "default", &T::fallback, "domains", &T::domains, "prefixes", &T::prefixes,
-             "downloads", &T::downloads, "ranges", &T::ranges, "updated", &T::updated);
+  static constexpr auto value = object("id", &T::id, "name", &T::name, "default", &T::fallback, "domains", &T::domains,
+                                       "prefixes", &T::prefixes, "downloads", &T::downloads, "ranges", &T::ranges,
+                                       "updated", &T::updated, "addresses", &T::addresses, "list", &T::list);
 };

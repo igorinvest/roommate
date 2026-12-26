@@ -171,8 +171,10 @@ constexpr std::array docs{
                 "", ""},
     SettingText{"routing.ripe_url", "Range source", "",
                 "Where address ranges are downloaded from; {asn} is replaced by the network's number.", "", ""},
+    SettingText{"routing.lists_url", "Community lists", "",
+                "Where the sites of services that follow a community list are downloaded from.", "", ""},
     SettingText{"routing.sources_ca", "Certificates for downloads", "",
-                "Trusted certificates for range downloads; empty: the system's.", "", ""},
+                "Trusted certificates for downloads; empty: the system's.", "", ""},
 };
 
 }

@@ -64,7 +64,10 @@ public:
   Got<admin::SettingDoc> import_certificate(const std::string& pem);
   Got<admin::CatalogDoc> catalog();
   // `addresses` as typed: sites, IPv4 ranges and network numbers. roommated checks them.
-  Got<admin::ServiceAddedDoc> add_service(const std::string& name, const std::string& addresses);
+  // `list` is the community list the service follows, or empty.
+  Got<admin::ServiceAddedDoc> add_service(const std::string& name, const std::string& addresses,
+                                          const std::string& list);
+  Got<admin::ServiceRemovedDoc> remove_service(const std::string& id);
   Got<admin::RefreshDoc> refresh_catalog();
   Got<admin::SelftestDoc> selftest();
   // `roommated restart`: checks the configuration, then restarts the service (or starts it).

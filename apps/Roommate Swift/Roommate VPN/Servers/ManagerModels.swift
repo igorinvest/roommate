@@ -212,6 +212,10 @@ struct Catalog: Decodable {
         var downloads: Bool
         var ranges: Int
         var updated: Int64
+        /// Network numbers and fixed ranges, as typed when adding.
+        var addresses: [String]
+        /// The community list its sites come from, or empty.
+        var list: String
     }
     var services: [Service]
 }
@@ -219,6 +223,11 @@ struct Catalog: Decodable {
 struct ServiceAdded: Decodable {
     var service: Catalog.Service
     /// Set when it was saved but the running server did not take it yet.
+    var warning: String
+}
+
+struct ServiceRemoved: Decodable {
+    /// As in ServiceAdded.
     var warning: String
 }
 

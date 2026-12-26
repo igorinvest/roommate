@@ -51,6 +51,7 @@ struct DaemonConfig {
   std::filesystem::path catalog = "/etc/roommate/catalog.toml";
   std::filesystem::path ranges = "/var/lib/roommated/ranges.toml";
   std::string ripe_url = "https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS{asn}";
+  std::string lists_url = "https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat_plain.yml";
   std::filesystem::path sources_ca;
   std::string log_level = "info";
   std::string log_format = "text";
@@ -95,6 +96,8 @@ struct CatalogFile {
   struct Service : roommate::server::CatalogService {
     std::vector<std::uint32_t> asns;
     std::vector<std::string> ranges_urls;
+    // The community list whose sites replace `domains` at each refresh, or empty.
+    std::string list;
   };
   std::vector<Service> services;
 };

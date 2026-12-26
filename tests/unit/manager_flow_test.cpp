@@ -396,6 +396,16 @@ TEST_F(ManagerFlow, AddedServiceSaysWhenTheServerDidNotTakeIt) {
           R"({"service":{"id":"chat-app","name":"Chat app","default":true,"domains":["chat.test"],"prefixes":0,"downloads":true,"ranges":0,"updated":0},"applied":{"state":"unreachable","closed":0,"text":"no answer"}})",
           ""};
     }
+    if (cmd == "roommated catalog add Music music.test --list music --json") {
+      return ok(
+          R"({"service":{"id":"music","name":"Music","default":true,"domains":["music.test"],"prefixes":0,"downloads":false,"ranges":0,"updated":0,"addresses":[],"list":"music"},"applied":{"state":"applied","closed":0,"text":"applied"}})");
+    }
+    if (cmd == "roommated catalog remove music --json") {
+      return Output{4, R"({"id":"music","applied":{"state":"unreachable","closed":0,"text":"no answer"}})", ""};
+    }
+    if (cmd == "roommated catalog remove gone --json") {
+      return Output{2, R"({"error":{"key":"","message":"there is no service","file":""}})", ""};
+    }
     if (cmd == "roommated catalog add Bad nonsense --json") {
       return Output{2, R"({"error":{"key":"","message":"not a site","file":""}})", ""};
     }
@@ -407,6 +417,12 @@ TEST_F(ManagerFlow, AddedServiceSaysWhenTheServerDidNotTakeIt) {
   EXPECT_NE(r.find("no answer\"}"), std::string::npos) << r;
   r = call(R"({"do":"catalog.add","server":")" + id + R"(","name":"Bad","value":"nonsense"})");
   EXPECT_NE(r.find("\"message\":\"not a site\""), std::string::npos) << r;
+  r = call(R"({"do":"catalog.add","server":")" + id + R"(","name":"Music","value":"music.test","list":"music"})");
+  EXPECT_NE(r.find("\"list\":\"music\""), std::string::npos) << r;
+  r = call(R"({"do":"catalog.remove","server":")" + id + R"(","service":"music"})");
+  EXPECT_NE(r.find("no answer\"}"), std::string::npos) << r;
+  r = call(R"({"do":"catalog.remove","server":")" + id + R"(","service":"gone"})");
+  EXPECT_NE(r.find("\"message\":\"there is no service\""), std::string::npos) << r;
 }
 
 TEST_F(ManagerFlow, AccessListsDeviceKeysAndRemovesOne) {

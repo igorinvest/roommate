@@ -100,7 +100,7 @@ The relay has no port, domain or certificate of its own. It uses `address`, `dom
 |---|---|---|
 | `routing.mode` | `listed` (only the services in the catalog) or `full` (all traffic). | `listed` |
 | `routing.catalog` | Catalog file. | `/etc/roommate/catalog.toml` |
-| `routing.ranges` | Where downloaded ranges are saved. | `/var/lib/roommated/ranges.toml` |
+| `routing.ranges` | Where downloaded ranges and community lists are saved. | `/var/lib/roommated/ranges.toml` |
 | `routing.resolver` | DNS server the server uses to look up listed names. | the first of `tunnel.dns` |
 | `server.users` | Users file. | `/etc/roommate/users.toml` |
 | `server.certificate` | Where Roommate keeps the certificate it makes, with its key. | `/var/lib/roommated/certificate.pem` |
@@ -114,7 +114,7 @@ The relay has no port, domain or certificate of its own. It uses `address`, `dom
 
 In `listed` mode, clients send only the services in the **catalog** through the VPN. Everything else goes directly, as without a VPN. The catalog is `/etc/roommate/catalog.toml`.
 
-A new server's catalog has two example sites, unless whoever built it [chose another list or none](release.md#1-choose-the-services). Add your own in the app (**Services**, then **Add Site or App**) or with [`roommated catalog add`](#add-a-service); edit the file to change or remove services. Services are on for every client, except those marked `default = false`, which a client uses only if it chooses them. Package upgrades keep your changes. With no services in it, nothing goes through the VPN, and `roommated status` warns about it.
+A new server's catalog has two example sites, unless whoever built it [chose another list or none](release.md#1-choose-the-services). Add your own in the app (**Services**, then **Add Site or App**) or with [`roommated catalog add`](#add-a-service); edit the file to change services. [Remove one](#remove-a-service) in the app or with a command. Services are on for every client, except those marked `default = false`, which a client uses only if it chooses them. Package upgrades keep your changes. With no services in it, nothing goes through the VPN, and `roommated status` warns about it.
 
 To send all traffic through the VPN instead, set:
 
@@ -129,9 +129,25 @@ mode = "full"
 sudo roommated catalog add "Chat app" chat.example cdn.chat.example AS64500 203.0.113.0/24
 ```
 
-The first word is the name; the rest are the sites, IPv4 addresses or ranges, and network numbers it uses. A link such as `https://www.chat.example/login` counts as its site, without `www.`. The service goes to the end of the catalog, and connected clients get it at once. Clients get the whole catalog in one message, so with QUIC on it cannot grow beyond about 60 KB; `catalog add` refuses a service that would make it longer. After adding a network number, [download its ranges](#automatic-range-updates).
+The first word is the name; the rest are the sites, IPv4 addresses or ranges, and network numbers it uses. A link such as `https://www.chat.example/login` counts as its site, without `www.`. The service goes to the end of the catalog, and connected clients get it at once. Clients get the whole catalog in one message, so with QUIC on it cannot grow beyond about 60 KB; `catalog add` refuses a service that would make it longer. After adding a network number, [download its ranges](#automatic-updates).
 
 In the app you can also search for a service by name or site, and it fills in the sites. The search uses the lists of [domain-list-community](https://github.com/v2fly/domain-list-community): the app downloads all of them from GitHub at the first search and looks through them on your device. Check the sites before you add them. Very large lists are left out.
+
+With **Keep up to date from the community list** on, the server follows that list and [updates the sites once a day](#automatic-updates). Turn it off to change the sites yourself; the service then keeps the sites you give it. On the command line, name the list:
+
+```sh
+sudo roommated catalog add Spotify spotify.com --list spotify
+```
+
+### Remove a service
+
+In the app, open the service and choose **Delete**. On the server, use its `id`, which `roommated catalog list` prints first:
+
+```sh
+sudo roommated catalog remove chat-app
+```
+
+Connected clients stop using it at once. The rest of the file stays as it is, with your comments. The app does not edit a service: copy its sites, delete it and add it again.
 
 ### Catalog format
 
@@ -160,6 +176,7 @@ default = false
 | `domains` | Domain names. Subdomains are included. The server looks them up when a client asks, so address changes need no edits. |
 | `asn` | Network numbers. Their address ranges are downloaded from the RIPE registry. |
 | `ranges_url` | An address list published by the service itself (an `https://` link). |
+| `list` | A list of [domain-list-community](https://github.com/v2fly/domain-list-community), such as `spotify`. Once downloaded, its sites replace `domains`. |
 | `prefixes` | Address ranges you add by hand. Always applied. |
 | `default` | `false`: listed, but clients use it only if they name it. Default `true`. |
 
@@ -171,14 +188,14 @@ After editing the catalog, apply it without disconnecting anyone:
 sudo roommated reload
 ```
 
-### Automatic range updates
+### Automatic updates
 
-Once a day, `roommated catalog refresh` downloads the ranges for every service with `asn` or `ranges_url`, saves them to `/var/lib/roommated/ranges.toml`, and applies them. It also runs once right after installation. Run it yourself after adding a source:
+Once a day, `roommated catalog refresh` downloads the ranges for every service with `asn` or `ranges_url`, and the sites for every service with `list`, saves them to `/var/lib/roommated/ranges.toml`, and applies them. It also runs once right after installation. Run it yourself after adding a source:
 
 ```sh
 sudo -u roommated roommated catalog refresh
 ```
 
-If a download fails, the last good ranges are kept. If a service's ranges change by more than half, the change is held back and the old ranges stay. To accept such a change, run `roommated catalog refresh --accept`. Check the last run with `journalctl -u roommated-catalog`. `roommated catalog list` shows each service with its domains, prefixes and downloaded ranges.
+If a download fails, the last good ranges and sites are kept. If a service's ranges change by more than half, or more than half of its sites are gone from the list, the change is held back and the old ones stay. With QUIC on, new sites that would make the catalog too long for clients are not taken either. To accept such a change, run `roommated catalog refresh --accept`. Check the last run with `journalctl -u roommated-catalog`. `roommated catalog list` shows each service with its domains, prefixes and downloaded ranges.
 
 If a source stops working, add the ranges you need to `prefixes`: they apply whatever happens to the downloads.

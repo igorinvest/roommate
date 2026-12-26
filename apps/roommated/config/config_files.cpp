@@ -5,6 +5,7 @@
 
 #include <toml++/toml.hpp>
 
+#include "config/community_lists.hpp"
 #include "core/base/base64.hpp"
 #include "core/base/text.hpp"
 
@@ -121,6 +122,12 @@ std::expected<CatalogFile, AppError> catalog_from(const toml::parse_result& pars
       for (const auto& u : svc.ranges_urls) {
         if (!u.starts_with("https://")) {
           return std::unexpected(err(path, where + ".ranges_url", "expected https:// URLs"));
+        }
+      }
+      if (const auto list = (*st)["list"]) {
+        svc.list = list.value_or(std::string{});
+        if (!valid_list_id(svc.list)) {
+          return std::unexpected(err(path, where + ".list", "expected the name of a community list"));
         }
       }
       if (auto* dl = (*st)["domains"].as_array()) {

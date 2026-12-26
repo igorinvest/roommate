@@ -107,7 +107,7 @@ int usage() {
       "       roommated [-c CONFIG] user list|add|config|link|relay|remove|enable|disable ... [--json]\n"
       "       roommated [-c CONFIG] config keys|get|set|unset|import-certificate ... [--json]\n"
       "       roommated [-c CONFIG] certificate\n"
-      "       roommated [-c CONFIG] catalog list|add|refresh ... [--json]\n"
+      "       roommated [-c CONFIG] catalog list|add|remove|refresh ... [--json]\n"
       "       roommated [-c CONFIG] status [--json]\n"
       "       roommated [-c CONFIG] reload\n"
       "       roommated [-c CONFIG] restart\n"
