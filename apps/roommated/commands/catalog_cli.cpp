@@ -1,6 +1,8 @@
 #include "commands/catalog_cli.hpp"
 
 #include <cstdio>
+#include <iostream>
+#include <iterator>
 #include <string>
 #include <string_view>
 
@@ -18,7 +20,7 @@ namespace catalog_docs {
 int catalog_usage() {
   std::fprintf(stderr,
                "usage: roommated [-c CONFIG] catalog list\n"
-               "       roommated [-c CONFIG] catalog add NAME ADDRESS... [--list LIST]\n"
+               "       roommated [-c CONFIG] catalog add NAME ADDRESS... [--list LIST]   (ADDRESS -: read them from stdin)\n"
                "       roommated [-c CONFIG] catalog remove ID\n"
                "       roommated [-c CONFIG] catalog refresh [--accept]\n"
                "Each takes --json: one JSON object on stdout, for programs.\n");
@@ -77,6 +79,10 @@ int catalog_command(const std::filesystem::path& config_path, int argc, char** a
         return catalog_usage();
       }
     }
+    // A command line has a limit; a long list comes this way.
+    if (addresses == "- ") {
+      addresses.assign(std::istreambuf_iterator<char>(std::cin), std::istreambuf_iterator<char>());
+    }
     return catalog_add_command(config_path, argv[1], addresses, list, as_json);
   }
   if (argc == 2 && std::string_view(argv[0]) == "remove") {
@@ -106,7 +112,7 @@ int catalog_command(const std::filesystem::path& config_path, int argc, char** a
   if (list) {
     return catalog_list(cfg, as_json);
   }
-  return catalog_refresh_command(config_path, cfg, accept, as_json);
+  return catalog_refresh_command(cfg, accept, as_json);
 }
 
 }

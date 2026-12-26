@@ -129,9 +129,9 @@ mode = "full"
 sudo roommated catalog add "Chat app" chat.example cdn.chat.example AS64500 203.0.113.0/24
 ```
 
-The first word is the name; the rest are the sites, IPv4 addresses or ranges, and network numbers it uses. A link such as `https://www.chat.example/login` counts as its site, without `www.`. The service goes to the end of the catalog, and connected clients get it at once. Clients get the whole catalog in one message, so with QUIC on it cannot grow beyond about 60 KB; `catalog add` refuses a service that would make it longer. After adding a network number, [download its ranges](#automatic-updates).
+The first word is the name; the rest are the sites, IPv4 addresses or ranges, and network numbers it uses. A link such as `https://www.chat.example/login` counts as its site, without `www.`. The service goes to the end of the catalog, and connected clients get it at once. Clients get the whole catalog in one message of at most 1 MB, which is tens of thousands of sites; `catalog add` refuses a service that would make it longer. A list too long for a command line goes to standard input, with `-` in place of the sites. After adding a network number, [download its ranges](#automatic-updates).
 
-In the app you can also search for a service by name or site, and it fills in the sites. The search uses the lists of [domain-list-community](https://github.com/v2fly/domain-list-community): the app downloads all of them from GitHub at the first search and looks through them on your device. Check the sites before you add them. Very large lists are left out.
+In the app you can also search for a service by name or site, and it fills in the sites. The search uses the lists of [domain-list-community](https://github.com/v2fly/domain-list-community): the app downloads all of them from GitHub at the first search and looks through them on your device. Check the sites before you add them.
 
 With **Keep up to date from the community list** on, the server follows that list and [updates the sites once a day](#automatic-updates). Turn it off to change the sites yourself; the service then keeps the sites you give it. On the command line, name the list:
 
@@ -196,6 +196,6 @@ Once a day, `roommated catalog refresh` downloads the ranges for every service w
 sudo -u roommated roommated catalog refresh
 ```
 
-If a download fails, the last good ranges and sites are kept. If a service's ranges change by more than half, or more than half of its sites are gone from the list, the change is held back and the old ones stay. With QUIC on, new sites that would make the catalog too long for clients are not taken either. To accept such a change, run `roommated catalog refresh --accept`. Check the last run with `journalctl -u roommated-catalog`. `roommated catalog list` shows each service with its domains, prefixes and downloaded ranges.
+If a download fails, the last good ranges and sites are kept. If a service's ranges change by more than half, or more than half of its sites are gone from the list, the change is held back and the old ones stay. To accept such a change, run `roommated catalog refresh --accept`. New ranges and sites that would make the catalog longer than 1 MB are never taken. Check the last run with `journalctl -u roommated-catalog`. `roommated catalog list` shows each service with its domains, prefixes and downloaded ranges.
 
 If a source stops working, add the ranges you need to `prefixes`: they apply whatever happens to the downloads.

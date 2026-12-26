@@ -243,7 +243,7 @@ void Conn::Impl::on_rx_data(std::span<const std::uint8_t> data) {
     if (!l) {
       break;
     }
-    if (l->value > capsule::max_capsule_value) {
+    if (l->value > (is_server ? capsule::max_capsule_value : capsule::max_from_server)) {
       close_app(NGHTTP3_H3_MESSAGE_ERROR);
       return;
     }

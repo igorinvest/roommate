@@ -33,9 +33,8 @@ std::expected<std::string, std::string> remove_service(std::string_view text, co
 // What `catalog list` and `catalog add` say about a service. `saved`: what was downloaded for it, or null.
 roommate::admin::ServiceDoc service_doc(const CatalogFile::Service& svc, const RangesEntry* saved);
 
-// Clients get the whole catalog in one message, and close a QUIC connection that brings a longer one. Some
-// room is left for the ranges of network numbers, which are downloaded later.
-inline constexpr std::size_t max_client_size = roommate::core::capsule::max_capsule_value - 5 * 1024;
+// Clients get the whole catalog in one message, and disconnect when it is longer than they take.
+inline constexpr std::size_t max_client_size = roommate::core::capsule::max_from_server - 4096;
 // How long that message is.
 std::size_t client_size(CatalogFile file, const RangesFile& ranges);
 

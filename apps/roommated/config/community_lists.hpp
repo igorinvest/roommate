@@ -8,9 +8,6 @@
 
 namespace roommated {
 
-// Longer lists are collections, such as every site of a country. The app leaves them out too.
-inline constexpr std::size_t max_community_sites = 1000;
-
 // Whether this can be the name of a list, such as "spotify" or "geolocation-!cn".
 bool valid_list_id(std::string_view id);
 

@@ -85,10 +85,6 @@ std::expected<std::vector<std::string>, std::string> community_sites(std::string
   if (out.empty()) {
     return std::unexpected("the community list \"" + std::string(id) + "\" has no sites");
   }
-  if (out.size() > max_community_sites) {
-    return std::unexpected("the community list \"" + std::string(id) + "\" has more than " +
-                           std::to_string(max_community_sites) + " sites");
-  }
   return out;
 }
 

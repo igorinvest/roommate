@@ -425,6 +425,28 @@ TEST_F(ManagerFlow, AddedServiceSaysWhenTheServerDidNotTakeIt) {
   EXPECT_NE(r.find("\"message\":\"there is no service\""), std::string::npos) << r;
 }
 
+// The SSH library fails on a command of more than about 35 KB.
+TEST_F(ManagerFlow, LongListIsNotPutInTheCommand) {
+  std::string sites;
+  while (sites.size() < 500000) {
+    sites += "site" + std::to_string(sites.size()) + ".test, ";
+  }
+  std::string got;
+  auto s = server("c");
+  s->answer = [&got, base = s->answer](const std::string& cmd, std::string_view in) -> Output {
+    if (cmd.starts_with("roommated catalog add")) {
+      EXPECT_EQ(cmd, "roommated catalog add Big - --json");
+      got = std::string(in);
+      return Output{2, R"({"error":{"key":"","message":"seen","file":""}})", ""};
+    }
+    return base(cmd, in);
+  };
+  const auto id = add_and_trust("c");
+  const auto r = call(R"({"do":"catalog.add","server":")" + id + R"(","name":"Big","value":")" + sites + "\"}");
+  EXPECT_NE(r.find("seen"), std::string::npos) << r.substr(0, 300);
+  EXPECT_EQ(got, sites);
+}
+
 TEST_F(ManagerFlow, AccessListsDeviceKeysAndRemovesOne) {
   auto s = server("f");
   std::string keys =

@@ -4,7 +4,10 @@
 #include <algorithm>
 #include <charconv>
 #include <cstdio>
+#include <functional>
 #include <optional>
+#include <set>
+#include <type_traits>
 
 #include <toml++/toml.hpp>
 
@@ -37,11 +40,11 @@ constexpr const char* empty_catalog =
 
 bool digit(char c) { return c >= '0' && c <= '9'; }
 
-template <typename T>
-void add_once(std::vector<T>& to, T value) {
-  if (std::find(to.begin(), to.end(), value) == to.end()) {
-    to.push_back(std::move(value));
-  }
+// Keeps the first of those with the same key, and the order.
+template <typename T, typename Key = std::identity>
+void drop_repeated(std::vector<T>& all, Key key = {}) {
+  std::set<std::decay_t<std::invoke_result_t<Key, const T&>>> seen;
+  std::erase_if(all, [&](const T& v) { return !seen.insert(std::invoke(key, v)).second; });
 }
 
 // "AS64500"
@@ -89,7 +92,7 @@ std::string site_of(std::string_view s) {
 std::optional<std::string> add_address(CatalogFile::Service& to, std::string_view word) {
   const auto lower = ascii_lower(word);
   if (const auto n = network_number(lower)) {
-    add_once(to.asns, *n);
+    to.asns.push_back(*n);
     return std::nullopt;
   }
   auto range = Ipv4Prefix::parse(lower);
@@ -100,7 +103,7 @@ std::optional<std::string> add_address(CatalogFile::Service& to, std::string_vie
     if (range->len < widest) {
       return std::string(word) + " is too wide: use ranges of /16 or smaller";
     }
-    add_once(to.prefixes, Ipv4Prefix{range->network(), range->len});
+    to.prefixes.push_back(Ipv4Prefix{range->network(), range->len});
     return std::nullopt;
   }
   auto site = site_of(lower);
@@ -108,7 +111,7 @@ std::optional<std::string> add_address(CatalogFile::Service& to, std::string_vie
     return "\"" + std::string(word) +
            "\" is not a site (example.com), an IPv4 address or range (203.0.113.0/24) or a network number (AS64500)";
   }
-  add_once(to.domains, std::move(site));
+  to.domains.push_back(std::move(site));
   return std::nullopt;
 }
 
@@ -197,6 +200,9 @@ std::expected<CatalogAddition, std::string> add_service(std::string_view text, c
     }
     at = addresses.find_first_not_of(separators, end);
   }
+  drop_repeated(svc.domains);
+  drop_repeated(svc.asns);
+  drop_repeated(svc.prefixes, &Ipv4Prefix::str);
   if (!list.empty() && !valid_list_id(list)) {
     return std::unexpected("\"" + std::string(list) + "\" is not the name of a community list");
   }
@@ -366,15 +372,13 @@ int catalog_add_command(const std::filesystem::path& config_path, std::string_vi
   if (!added) {
     return fail(added.error(), roommate::app::exit_config);
   }
-  if (const auto full = load_config(config_path); full && full->server.quic) {
-    const auto size =
-        client_size(*parse_catalog(added->text, cfg->catalog), load_ranges(cfg->ranges).value_or(RangesFile{}));
-    if (size > max_client_size) {
-      return fail("with " + added->service.name + " the list of services would be too long for clients (" +
-                      std::to_string(size / 1024) + " KB, at most " + std::to_string(max_client_size / 1024) +
-                      "): add fewer sites, or remove services from " + cfg->catalog.string(),
-                  roommate::app::exit_config);
-    }
+  const auto size =
+      client_size(*parse_catalog(added->text, cfg->catalog), load_ranges(cfg->ranges).value_or(RangesFile{}));
+  if (size > max_client_size) {
+    return fail("with " + added->service.name + " the list of services would be too long for clients (" +
+                    std::to_string(size / 1024) + " KB, at most " + std::to_string(max_client_size / 1024) +
+                    "): add fewer sites, or remove other services",
+                roommate::app::exit_config);
   }
   if (!roommate::app::write_file_like(cfg->catalog, added->text, 0644)) {
     return fail("cannot write " + cfg->catalog.string(), roommate::app::exit_runtime);

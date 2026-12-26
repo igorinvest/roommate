@@ -135,11 +135,6 @@ TEST(CommunityLists, OnlySitesOfThatListAreTaken) {
   EXPECT_FALSE(community_sites(*file, "patterns")) << "a list without sites would empty the service";
   EXPECT_FALSE(community_sites("<html>\"music\"</html>", "music"));
   EXPECT_FALSE(community_sites("", "music"));
-  std::string big = "  - name: \"big\"\n";
-  for (std::size_t i = 0; i <= max_community_sites; ++i) {
-    big += "      - \"domain:s" + std::to_string(i) + ".test\"\n";
-  }
-  EXPECT_FALSE(community_sites(big, "big"));
 }
 
 TEST(CommunityLists, LostSitesCountAndNewOnesDoNot) {

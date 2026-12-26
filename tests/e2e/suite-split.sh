@@ -74,7 +74,7 @@ lists_url = \"https://sources.test:8443/lists.yml\"
 sources_ca = \"$PKI/ca.crt\""
 EXTRA_CLIENT_TOML='routing = "listed"
 services = ["svc-two", "svc-name"]'
-DNS_ANSWERS="site.test=$INTERNET_IP name.test=$INTERNET_IP two.test=$INTERNET_IP2"
+DNS_ANSWERS="long20000.test=$INTERNET_IP site.test=$INTERNET_IP name.test=$INTERNET_IP two.test=$INTERNET_IP2"
 GATEWAY=10.66.0.1
 FAKE_RANGE=198.18.0.0/15
 
@@ -366,6 +366,28 @@ follows_community_list() {
   return $rc
 }
 check catalog.follows_community_list follows_community_list
+
+switched_count() { grep -c 'event=transport_switched' "$STATE_DIR/roommated.log" || true; }
+
+# 20,000 sites and 7,000 separate addresses: both messages to the client are longer than 64 KB. Nothing may
+# disconnect: neither the client nor its QUIC connection.
+long_list_reaches_client() {
+  local conn switched site rc=0
+  conn=$(connecting_count)
+  switched=$(switched_count)
+  { seq -f "long%.0f.test" 1 20000; for i in $(seq 0 6999); do echo "100.64.$((i / 128)).$((i % 128 * 2))"; done; } |
+    "$ROOMMATED" -c "$STATE_DIR/roommated.toml" catalog add "Long list" - || return 1
+  set_services '"long-list"'
+  kill -HUP "$(cat "$STATE_DIR/roommate.pid")"
+  wait_for 150 bash -c "[[ \$(ip netns exec $NS_C ip -4 route show dev roommate0 | grep -c '^100\.64\.') -eq 7000 ]]" || rc=1
+  site=$(ns "$NS_C" "$NET_HELPER" resolve long20000.test $GATEWAY) || true
+  in_fake_range "$site" || rc=1
+  echo "long20000.test=$site routes=$(ns "$NS_C" ip -4 route show dev roommate0 | grep -c '^100\.64\.') connecting=$conn/$(connecting_count) switched=$switched/$(switched_count)"
+  [[ $(connecting_count) -eq $conn && $(switched_count) -eq $switched ]] || rc=1
+  "$ROOMMATED" -c "$STATE_DIR/roommated.toml" catalog remove long-list || rc=1
+  return $rc
+}
+check catalog.long_list_reaches_client long_list_reaches_client
 
 huge_not_routed() {
   set_services '"svc-two", "svc-huge"'

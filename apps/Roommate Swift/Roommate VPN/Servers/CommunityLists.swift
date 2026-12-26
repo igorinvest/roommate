@@ -15,9 +15,6 @@ actor CommunityLists {
         var name: String { id.prefix(1).uppercased() + id.dropFirst() }
     }
 
-    /// Longer ones are collections, such as every site of a country, and too much for a server's list.
-    nonisolated static let longest = 1000
-
     private var loading: Task<[List], Error>?
 
     /// The best matches first. A search with a dot in it looks for a site, others for a name.
@@ -83,7 +80,7 @@ actor CommunityLists {
                 }
                 return true
             }
-            if !needed.isEmpty && needed.count <= longest { lists.append(List(id: id, sites: needed.sorted())) }
+            if !needed.isEmpty { lists.append(List(id: id, sites: needed.sorted())) }
         }
         for line in text.split(whereSeparator: \.isNewline) {
             let quoted = line.split(separator: "\"", omittingEmptySubsequences: false)

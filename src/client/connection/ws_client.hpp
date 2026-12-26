@@ -77,7 +77,7 @@ public:
   }
   bool open() const noexcept { return state_ == State::open; }
 
-  static constexpr std::size_t max_message = 1024 * 1024 + 4096;
+  static constexpr std::size_t max_message = core::capsule::max_from_server;
   static constexpr std::size_t max_buffered = 4 * 1024 * 1024;
   // HTTP/2 output goes out as WS binary messages of at most this size.
   static constexpr std::size_t message_chunk = 64 * 1024;

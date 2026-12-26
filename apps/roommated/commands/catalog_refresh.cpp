@@ -26,7 +26,6 @@ using roommate::admin::RefreshDoc;
 using roommate::admin::RefreshResult;
 using roommate::core::Ipv4Prefix;
 
-constexpr std::size_t max_prefixes = 4096;
 constexpr double max_change = 0.5;
 constexpr const char* held_back = "change held back (run 'roommated catalog refresh --accept' to take it)";
 
@@ -43,9 +42,8 @@ void warn(const std::string& id, const std::string& text) {
 
 class Refresh {
 public:
-  Refresh(const DaemonConfig& cfg, const CatalogFile& catalog, const RangesFile& previous, bool accept,
-          bool long_catalogs)
-      : cfg_(cfg), catalog_(catalog), saved_(previous), accept_(accept), long_catalogs_(long_catalogs) {}
+  Refresh(const DaemonConfig& cfg, const CatalogFile& catalog, const RangesFile& previous, bool accept)
+      : cfg_(cfg), catalog_(catalog), saved_(previous), accept_(accept) {}
 
   // Puts what the service has now into `entry`, which holds what it had before.
   RefreshResult ranges(const CatalogFile::Service& svc, RangesEntry& entry) {
@@ -60,8 +58,8 @@ public:
       return keep(RefreshResult::failed, "fetch failed");
     }
     auto now = normalize(*fetched);
-    if (now.size() > max_prefixes) {
-      return keep(RefreshResult::too_many, "too many ranges");
+    if (now.size() > entry.prefixes.size() && !fits(svc.id, {0, now, entry.list, entry.domains})) {
+      return keep(RefreshResult::too_many, "with its new ranges the list of services would be too long for clients");
     }
     if (!entry.prefixes.empty() && !accept_) {
       if (const double share = change_share(entry.prefixes, now); share > max_change) {
@@ -95,12 +93,8 @@ public:
     if (!accept_ && missing_share(before, *now) > max_change) {
       return keep(RefreshResult::held_back, held_back);
     }
-    if (now->size() > before.size() && !long_catalogs_) {
-      auto trial = saved_;
-      trial[svc.id] = RangesEntry{0, entry.prefixes, svc.list, *now};
-      if (client_size(catalog_, trial) > max_client_size) {
-        return keep(RefreshResult::too_many, "with its new sites the list of services would be too long for clients");
-      }
+    if (now->size() > before.size() && !fits(svc.id, {0, entry.prefixes, svc.list, *now})) {
+      return keep(RefreshResult::too_many, "with its new sites the list of services would be too long for clients");
     }
     entry.list = svc.list;
     entry.domains = std::move(*now);
@@ -111,6 +105,13 @@ public:
   void save(const std::string& id, const RangesEntry& entry) { saved_[id] = entry; }
 
 private:
+  // Whether clients would take the whole catalog with this entry in it.
+  bool fits(const std::string& id, RangesEntry entry) const {
+    auto trial = saved_;
+    trial[id] = std::move(entry);
+    return client_size(catalog_, trial) <= max_client_size;
+  }
+
   std::optional<std::vector<Ipv4Prefix>> download_ranges(const CatalogFile::Service& svc) {
     std::vector<std::string> urls = svc.ranges_urls;
     for (auto asn : svc.asns) {
@@ -151,15 +152,13 @@ private:
   const CatalogFile& catalog_;
   RangesFile saved_;
   bool accept_;
-  bool long_catalogs_;
   bool asked_ = false;
   std::optional<std::string> file_;
 };
 
 }
 
-int catalog_refresh_command(const std::filesystem::path& config_path, const DaemonConfig& cfg, bool accept,
-                            bool as_json) {
+int catalog_refresh_command(const DaemonConfig& cfg, bool accept, bool as_json) {
   const auto fail = [&](const std::string& message) {
     if (as_json) {
       return json::fail("", message, roommate::app::exit_runtime);
@@ -191,9 +190,7 @@ int catalog_refresh_command(const std::filesystem::path& config_path, const Daem
   } else {
     std::fprintf(stderr, "warning: %s unreadable, starting over: %s\n", r.error().file.c_str(), r.error().what.c_str());
   }
-  // Only QUIC limits how long the catalog may be. When the settings cannot be read, it may be on.
-  const auto full = load_config(config_path);
-  Refresh refresh(cfg, *catalog, previous, accept, full && !full->server.quic);
+  Refresh refresh(cfg, *catalog, previous, accept);
   RangesFile next;
   bool problems = false;
   const auto now = static_cast<std::int64_t>(std::time(nullptr));

@@ -278,6 +278,26 @@ TEST_F(QuicTest, LargeCapsuleStreamBothWays) {
   EXPECT_EQ(srv_bytes, 64u * 60000u);
 }
 
+// A client keeps a message in memory until all of it has come.
+TEST_F(QuicTest, EndlessMessageClosesTheConnection) {
+  std::vector<std::uint8_t> header;
+  capsule::append_header(header, 0x2b7e5ad1, capsule::max_capsule_value + 1);
+  Server srv(*loop);
+  srv.start(cert);
+  Client cl(*loop);
+  ASSERT_TRUE(cl.start(srv.port(), cert.cert, "vpn.test", {1}));
+  ASSERT_TRUE(run_until(*loop, [&] { return cl.status == 200; }));
+  cl.conn->send_capsules(header);
+  EXPECT_TRUE(run_until(*loop, [&] { return cl.closed; })) << "a server takes only short ones";
+  header.clear();
+  capsule::append_header(header, 0x2b7e5ad1, capsule::max_from_server + 1);
+  Client other(*loop);
+  ASSERT_TRUE(other.start(srv.port(), cert.cert, "vpn.test", {1}));
+  ASSERT_TRUE(run_until(*loop, [&] { return other.status == 200; }));
+  srv.conns.back()->send_capsules(header);
+  EXPECT_TRUE(run_until(*loop, [&] { return other.closed; }));
+}
+
 TEST_F(QuicTest, RejectedRequestClosesClient) {
   Server srv(*loop);
   srv.start(cert);

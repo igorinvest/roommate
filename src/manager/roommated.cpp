@@ -209,12 +209,15 @@ Got<admin::CatalogDoc> Roommated::catalog() { return json<admin::CatalogDoc>({"c
 
 Got<admin::ServiceAddedDoc> Roommated::add_service(const std::string& name, const std::string& addresses,
                                                    const std::string& list) {
-  std::vector<std::string> args{"catalog", "add", name, addresses};
+  // SSH takes a command of about 35 KB; a longer list goes to its standard input.
+  constexpr std::size_t longest_word = 16 * 1024;
+  const bool as_input = addresses.size() > longest_word;
+  std::vector<std::string> args{"catalog", "add", name, as_input ? "-" : addresses};
   if (!list.empty()) {
     args.insert(args.end(), {"--list", list});
   }
   args.emplace_back("--json");
-  return json<admin::ServiceAddedDoc>(args, {0, 4});
+  return json<admin::ServiceAddedDoc>(args, {0, 4}, as_input ? std::string_view(addresses) : std::string_view());
 }
 
 Got<admin::ServiceRemovedDoc> Roommated::remove_service(const std::string& id) {

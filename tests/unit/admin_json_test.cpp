@@ -12,6 +12,7 @@
 #include <glaze/glaze.hpp>
 
 #include "commands/catalog_cli.hpp"
+#include "commands/catalog_edit.hpp"
 #include "commands/config_cli.hpp"
 #include "commands/json_out.hpp"
 #include "commands/users_cli.hpp"
@@ -386,24 +387,20 @@ TEST(AdminJson, RemovedServiceTakesItsDownloadsWithIt) {
   EXPECT_TRUE(left->contains("two"));
 }
 
-TEST(AdminJson, CatalogTooLongForQuicIsRefused) {
+TEST(AdminJson, CatalogTooLongForClientsIsRefused) {
   std::string sites;
-  for (int i = 0; i < 4000; ++i) {
+  for (int i = 0; sites.size() < max_client_size; ++i) {
     sites += "site-number-" + std::to_string(i) + ".test ";
   }
-  for (const bool quic : {true, false}) {
-    TempDir t;
-    const auto catalog = t.dir / "catalog.toml";
-    const auto cfg = make_server(t, "[routing]\ncatalog = \"" + catalog.string() + "\"\n" +
-                                        (quic ? "[websocket]\nenabled = true\ncertificate = \"roommate\"\n"
-                                                "address = \"192.0.2.1:8443\"\npath = \"/tunnel\"\n"
-                                                "[quic]\nenabled = true\nlisten = \"192.0.2.1:8443\"\n"
-                                              : ""));
-    ASSERT_TRUE(load_config(cfg)) << load_config(cfg).error().text();
-    const auto r = run(catalog_command, cfg, {"add", "Big", sites, "--json"});
-    EXPECT_EQ(r.out.find("too long for clients") != std::string::npos, quic) << r.out.substr(0, 300);
-    EXPECT_EQ(std::filesystem::exists(catalog), !quic);
-  }
+  TempDir t;
+  const auto catalog = t.dir / "catalog.toml";
+  const auto cfg = make_server(t, "[routing]\ncatalog = \"" + catalog.string() + "\"\n");
+  auto r = run(catalog_command, cfg, {"add", "Big", sites, "--json"});
+  EXPECT_NE(r.out.find("too long for clients"), std::string::npos) << r.out.substr(0, 300);
+  EXPECT_FALSE(std::filesystem::exists(catalog));
+  r = run(catalog_command, cfg, {"add", "Half", sites.substr(0, sites.find(' ', sites.size() / 2)), "--json"});
+  EXPECT_EQ(r.out.find("too long for clients"), std::string::npos) << r.out.substr(0, 300);
+  EXPECT_TRUE(std::filesystem::exists(catalog));
 }
 
 TEST(AdminJson, AppliedSaysWhatHappened) {

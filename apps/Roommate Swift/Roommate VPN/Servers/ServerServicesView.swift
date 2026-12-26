@@ -243,18 +243,20 @@ struct SitesEditor: View {
     }
 }
 
-/// The same list when it cannot be changed; it still scrolls, and its text can be selected.
+/// The same list when it cannot be changed. Only the lines in sight are laid out: a list can have thousands.
 struct SitesText: View {
     var text: String
 
     var body: some View {
         ScrollView {
-            Text(verbatim: text)
-                .textSelection(.enabled)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 6)
-                .padding(.horizontal, 8)
+            let lines = text.split(separator: "\n")
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(lines.indices, id: \.self) { Text(verbatim: String(lines[$0])) }
+            }
+            .textSelection(.enabled)
+            .foregroundStyle(.secondary)
+            .padding(.vertical, 6)
+            .padding(.horizontal, 8)
         }
         .frame(height: 170)
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary))

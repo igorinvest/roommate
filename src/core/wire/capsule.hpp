@@ -22,6 +22,9 @@ enum class Type : std::uint64_t {
 inline constexpr std::uint64_t default_padding_type = 0x2b7e5ad1;
 inline constexpr std::uint64_t default_control_type = 0x2b7e5ad3;
 inline constexpr std::size_t max_capsule_value = 65535 + 64;
+// What a client takes from its server in one message. It is kept in memory until all of it has come, so
+// there must be some limit; the list of services and its address ranges are the long ones.
+inline constexpr std::size_t max_from_server = 1024 * 1024 + 4096;
 
 struct IpAddress {
   std::uint8_t version = 4;
