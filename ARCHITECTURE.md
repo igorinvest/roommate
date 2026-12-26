@@ -46,9 +46,9 @@ config:
     nodeSpacing: 30
 ---
 flowchart TD
-  client["Client in the app"] -->|"TCP, looks like a visit to a website"| reality["REALITY"]
+  client(["Client in the app"]) -->|"TCP, looks like a visit to a website"| reality["REALITY"]
   client -->|"TCP, an HTTPS connection; then UDP, if it gets through"| https
-  browser["Browser"] -->|"TCP, an HTTPS connection"| relay["Relay"]
+  browser(["Browser"]) -->|"TCP, an HTTPS connection"| relay["Relay"]
   subgraph https[" "]
     direction LR
     websocket["WebSocket"] <-->|"switch"| quic["QUIC"]
@@ -58,12 +58,14 @@ flowchart TD
   session -->|"IP packets: calls, ping, everything else"| packets["Packets<br/>the server's tunnel interface"]
   session -->|"bytes of TCP connections: most websites"| streams["Streams<br/>one connection to a website for each"]
   relay --->|"key is right: one stream for each request"| streams
-  packets -->|"Linux sends them on"| internet["Internet"]
+  packets -->|"Linux sends them on"| internet(["Internet"])
   streams -->|"the server connects itself"| internet
   style https fill:transparent,stroke:#999,stroke-width:1px,stroke-dasharray:4 4
+  classDef outside fill:transparent,stroke:#888
+  class client,browser,internet outside
 ```
 
-Answers come back the same way.
+The rounded shapes are outside the server. Answers come back the same way.
 
 **QUIC is only a faster path.** Nobody signs in over it. After a client signs in over WebSocket, the server gives it a token for QUIC. The client tries QUIC while the first connection already works, moves over if it gets through, and goes back if it stops working. The session stays the same. Clients on REALITY are not offered QUIC.
 
