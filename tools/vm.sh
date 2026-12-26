@@ -12,7 +12,7 @@ esac
 "$LIMACTL" shell --workdir "$SRC" "$VM" bash -c "
   set -e
   B=\$HOME/b/$PRESET
-  [[ -f \$B/CMakeCache.txt ]] || cmake --preset $PRESET -B \$B >/dev/null
+  [[ -f \$B/CMakeCache.txt ]] || cmake --preset $PRESET -G Ninja -B \$B >/dev/null
   cmake --build \$B -j \$(nproc)
   if [[ '${1:-}' == test ]]; then ctest --test-dir \$B --output-on-failure; fi
 "
