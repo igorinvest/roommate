@@ -41,6 +41,9 @@ A way in does not carry traffic to the internet. It accepts one kind of connecti
 ---
 config:
   layout: dagre
+  flowchart:
+    rankSpacing: 26
+    nodeSpacing: 30
 ---
 flowchart TD
   client["Client in the app"] -->|"TCP, looks like a visit to a website"| reality["REALITY"]
@@ -48,7 +51,7 @@ flowchart TD
   browser["Browser"] -->|"TCP, an HTTPS connection"| relay["Relay"]
   subgraph https[" "]
     direction LR
-    websocket["WebSocket"] -->|"token"| quic["QUIC"]
+    websocket["WebSocket"] <-->|"switch"| quic["QUIC"]
   end
   reality -->|"stamp is valid, user signs in"| session["Session<br/>the user, the address in the VPN, the chosen services"]
   https -->|"path is right, user signs in; for QUIC, token is valid"| session
@@ -57,7 +60,7 @@ flowchart TD
   relay --->|"key is right: one stream for each request"| streams
   packets -->|"Linux sends them on"| internet["Internet"]
   streams -->|"the server connects itself"| internet
-  style https fill:transparent,stroke:#888
+  style https fill:transparent,stroke:#999,stroke-width:1px,stroke-dasharray:4 4
 ```
 
 Answers come back the same way.
