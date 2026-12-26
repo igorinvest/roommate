@@ -38,6 +38,10 @@ The first three are for the app. The relay is for browsers. A small extension te
 A way in does not carry traffic to the internet. It accepts one kind of connection and turns it into a form that the rest of the server understands. Everything after that is shared:
 
 ```mermaid
+---
+config:
+  layout: dagre
+---
 flowchart TD
   client["Client in the app"] -->|"TCP, looks like a visit to a website"| reality["REALITY"]
   client -->|"TCP, an HTTPS connection"| websocket["WebSocket"]
