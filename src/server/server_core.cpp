@@ -2,6 +2,7 @@
 
 #include "server/fronts/quic_front.hpp"
 #include "server/fronts/reality_front.hpp"
+#include "server/fronts/relay_front.hpp"
 #include "server/fronts/websocket_front.hpp"
 #include "server/sessions/logins.hpp"
 
@@ -17,12 +18,22 @@ namespace {
 
 constexpr std::chrono::minutes sweep_every{10};
 
+// The DNS server that the server itself asks.
+std::optional<core::Ipv4> upstream(const ServerSettings& settings) {
+  if (settings.resolver || settings.dns.empty()) {
+    return settings.resolver;
+  }
+  return settings.dns.front();
+}
+
+std::optional<core::Endpoint> resolver_address(const ServerSettings& settings) {
+  const auto server = upstream(settings);
+  return server ? std::optional(core::Endpoint{*server, 53}) : std::nullopt;
+}
+
 DnsProxySettings dns_settings(const ServerSettings& settings) {
   DnsProxySettings dns;
-  dns.upstream = settings.resolver;
-  if (!dns.upstream && !settings.dns.empty()) {
-    dns.upstream = settings.dns.front();
-  }
+  dns.upstream = upstream(settings);
   dns.gateway = settings.gateway();
   dns.fake_range = settings.fake_range;
   dns.timeout_ms = settings.dns_timeout_ms;
@@ -64,16 +75,19 @@ ServerCore::ServerCore(ServerSettings settings, ServerHooks hooks, std::unique_p
             return DnsClient{s->id, s->user_id, s->ip, &s->selection};
           },
           [this](core::Ipv4 client, std::span<const std::uint8_t> pkt) { packets_.to_client(client, pkt); }),
+      resolver_(*loop_, resolver_address(settings_), std::chrono::milliseconds(settings_.dns_timeout_ms)),
       routing_(settings_),
       rules_(settings_, *loop_, dns_),
       packets_(*this),
       transports_(*this),
-      logins_(std::make_unique<Logins>(*this)) {
+      logins_(std::make_unique<Logins>(*this)),
+      relay_users_(*hooks_.auth, routing_) {
   load_catalog();
 }
 
 // The listeners end their connections here, while the sessions and the loop are still there.
 ServerCore::~ServerCore() {
+  relay_.reset();
   reality_.reset();
   quic_.reset();
   sessions_.clear();
@@ -107,17 +121,44 @@ core::Status ServerCore::run() {
 
 void ServerCore::stop() { loop_->stop(); }
 
-core::Status ServerCore::start_listeners() {
-  const auto started = [this](const core::Status& s, std::uint16_t port) {
-    if (!s) {
-      log(Level::error, Event::setup_failed, {{Field::code, s.error()}, {Field::port, port}});
-    }
-    return s;
-  };
+core::Status ServerCore::started(const core::Status& s, std::uint16_t port) {
+  if (!s) {
+    log(Level::error, Event::setup_failed, {{Field::code, s.error()}, {Field::port, port}});
+  }
+  return s;
+}
+
+// WebSocket and the relay, which share the HTTPS port when WebSocket has no web server in front.
+core::Status ServerCore::start_https() {
   if (settings_.websocket) {
     websocket_ = std::make_unique<WebSocketFront>(*this);
     if (auto s = started(websocket_->listen(), settings_.websocket->listen.port); !s) {
       return s;
+    }
+  }
+  if (settings_.relay) {
+    const bool shared = settings_.websocket && settings_.websocket->tls;
+    relay_ = std::make_unique<RelayFront>(
+        *this, *settings_.relay, shared ? [this](int fd) { websocket_->take(fd); } : std::function<void(int)>());
+    return started(relay_->listen(), settings_.relay->listen.port);
+  }
+  return {};
+}
+
+core::Status ServerCore::start_listeners() {
+  if (auto s = start_https(); !s) {
+    if (!settings_.reality) {
+      return s;
+    }
+    // Another program has the port. Clients of REALITY are not to suffer for it; the others are told of no way in
+    // that does not work.
+    relay_.reset();
+    websocket_.reset();
+    settings_.relay.reset();
+    settings_.websocket.reset();
+    settings_.quic.reset();
+    if (settings_.ways) {
+      settings_.ways->websocket.reset();
     }
   }
   if (settings_.quic) {
@@ -136,6 +177,9 @@ core::Status ServerCore::start_listeners() {
 }
 
 void ServerCore::stop_listeners() {
+  if (relay_) {
+    relay_->close();
+  }
   if (websocket_) {
     websocket_->close();
   }
@@ -148,6 +192,7 @@ void ServerCore::stop_listeners() {
 void ServerCore::shut_down() {
   sweep_.reset();
   dns_.cancel();
+  resolver_.cancel();
   stop_listeners();
   sessions_.clear();
   packets_.stop_reading();
@@ -170,6 +215,7 @@ void ServerCore::policy_changed() {
     if (!routing_.listed()) {
       return;
     }
+    relay_users_.catalog_changed();
     for (Session* s : sessions_.all()) {
       routing_.update(s->selection);
       s->tunnel->send_routes(routing_.routes(s->selection));
@@ -184,6 +230,9 @@ void ServerCore::reload_certificates() {
   loop_->post([this] {
     if (websocket_ && settings_.websocket->tls) {
       log_reload(websocket_->reload_certificate(), {});
+    }
+    if (relay_) {
+      log_reload(relay_->reload_certificate(), {{Field::port, settings_.relay->listen.port}});
     }
     if (quic_) {
       log_reload(quic_->reload_certificate(), {{Field::port, settings_.quic->listen.port}});
@@ -201,7 +250,7 @@ void ServerCore::log_reload(bool ok, std::initializer_list<log::LogField> fields
 
 void ServerCore::users_changed(std::function<void(std::size_t)> done) {
   loop_->post([this, done = std::move(done)] {
-    std::size_t closed = 0;
+    std::size_t closed = relay_ ? relay_->users_changed() : 0;
     for (Session* s : sessions_.all()) {
       if (hooks_.auth->active(s->user_id)) {
         continue;
@@ -218,7 +267,11 @@ void ServerCore::users_changed(std::function<void(std::size_t)> done) {
 }
 
 void ServerCore::traffic(std::function<void(std::vector<UserTraffic>)> done) {
-  loop_->post([this, done = std::move(done)] { done(sessions_.traffic()); });
+  loop_->post([this, done = std::move(done)] {
+    auto users = sessions_.traffic();
+    relay_users_.add_traffic(users);
+    done(std::move(users));
+  });
 }
 
 core::Result<std::unique_ptr<Server>> Server::create(ServerSettings settings, ServerHooks hooks) {

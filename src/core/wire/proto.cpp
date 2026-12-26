@@ -127,4 +127,10 @@ Result<Message> decode(std::string_view json) {
   return fail(Errc::malformed);
 }
 
+std::string relay_sites_json(const RelaySites& sites) {
+  std::string out;
+  (void)glz::write_json(sites, out);
+  return out;
+}
+
 }

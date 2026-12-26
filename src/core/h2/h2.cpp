@@ -57,7 +57,7 @@ Status Http2Session::Impl::init() {
       {NGHTTP2_SETTINGS_MAX_CONCURRENT_STREAMS, settings.max_streams},
       {NGHTTP2_SETTINGS_ENABLE_CONNECT_PROTOCOL, 1},
   }};
-  const std::size_t n = is_server ? 3 : 2;
+  const std::size_t n = is_server && !cb.on_plain_request ? 3 : 2;
   if (nghttp2_submit_settings(ng, NGHTTP2_FLAG_NONE, iv.data(), n) != 0 ||
       nghttp2_session_set_local_window_size(ng, NGHTTP2_FLAG_NONE, 0, static_cast<std::int32_t>(settings.window)) !=
           0) {
@@ -212,6 +212,11 @@ bool Http2Session::Impl::deliver(Http2Event& e) {
     case Kind::request:
       decide(e.id);
       break;
+    case Kind::plain_request:
+      if (const Http2Stream* s = find(e.id)) {
+        call(cb.on_plain_request, e.id, Http2Request(s->request));
+      }
+      break;
     case Kind::response: {
       Http2Stream* s = find(e.id);
       const bool ok = e.status >= 200 && e.status < 300;
@@ -293,6 +298,10 @@ void Http2Session::Impl::on_header(const nghttp2_headers& frame, std::string_vie
     request.authority = value;
   } else if (name == ":path") {
     request.path = value;
+  } else if (name == "authorization") {
+    request.authorization = value;
+  } else if (name == "proxy-authorization") {
+    request.proxy_authorization = value;
   }
 }
 
@@ -311,6 +320,12 @@ void Http2Session::Impl::on_headers(const nghttp2_headers& frame) {
 }
 
 void Http2Session::Impl::on_request(std::int32_t id) {
+  if (cb.on_plain_request) {
+    add(id).request = request;
+    open_window(id);
+    events.push_back({Kind::plain_request, id});
+    return;
+  }
   const bool wants_tunnel = !request.protocol.empty();
   const bool has_tunnel = std::any_of(streams.begin(), streams.end(),
                                       [](const auto& kv) { return kv.second.tunnel && !kv.second.refused; });

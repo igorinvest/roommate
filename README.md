@@ -8,6 +8,7 @@ Roommate VPN is a VPN that you run on your own server. Your connection looks lik
 
 - Stands in front of a real website, yours or another one. Anyone who connects without a key gets that website. This is the REALITY protocol.
 - Or works as an ordinary HTTPS server: on its own, or on a secret path of your website. It can also use QUIC.
+- Can also serve browsers without the app, through an extension for Chrome. This uses the relay, which is off until you turn it on.
 - Over TCP, the client's first TLS message matches the Chrome browser.
 - Sends only the services you list through the VPN, or everything.
 - Reconnects on its own after network changes.
@@ -45,12 +46,14 @@ See [Roommate for macOS and iOS](apps/Roommate%20Swift/README.md).
 |---|---|
 | Set up and run a server | [Server](docs/server.md) |
 | Look up a setting, or choose which services go through the VPN | [Settings](docs/configuration.md) |
+| Compare the ways to connect | [Ways in, compared](docs/ways-in.md) |
 | Build the app for macOS, iPhone and iPad | [Roommate for macOS and iOS](apps/Roommate%20Swift/README.md) |
+| Open websites through the server in Chrome, without the app | [Roommate for Chrome](apps/Roommate%20Browser/README.md) |
 | Build packages on one machine and install them on another | [Build packages](docs/packages.md) |
 | Release the app and server under your own name | [Release under your own name](docs/release.md) |
 | Manage a server from scripts | [Manage a server from programs](docs/scripting.md) |
 | Know what is protected and what is not | [Security](SECURITY.md) |
-| Understand or change the code | [Architecture](docs/architecture.md), [Code style](docs/code-style.md) |
+| Understand or change the code | [Architecture](docs/architecture.md), [Source map](docs/source-map.md), [Tests](docs/testing.md) |
 
 ## Licence
 

@@ -42,6 +42,24 @@ struct Draft {
   Endpoint ws_address{Ipv4{0}, 443};
   std::string ws_cert;
   std::string ws_key;
+
+  // The files to use without a web server in front: Roommate's own certificate, or the operator's.
+  srv::TlsFiles own_files() const {
+    if (ws_certificate == "roommate") {
+      const auto own = c.own_certificate.string();
+      return {own, own};
+    }
+    // Without files: the certificate sent with `config import-certificate`.
+    const auto sent = c.uploaded_certificate().string();
+    return ws_cert.empty() ? srv::TlsFiles{sent, sent} : srv::TlsFiles{ws_cert, ws_key};
+  }
+  // Behind a web server: a copy of the website's certificate, or the files that were named.
+  srv::TlsFiles website_files() const {
+    const auto copy = c.website_certificate().string();
+    return ws_cert.empty() ? srv::TlsFiles{copy, copy} : srv::TlsFiles{ws_cert, ws_key};
+  }
+  // The server itself takes HTTPS connections with this certificate.
+  bool own_https() const { return ws_certificate == "roommate" || ws_certificate == "files"; }
 };
 
 // Stores one value; returns what is wrong with it, or an empty string.
@@ -395,6 +413,11 @@ const Entry entries[] = {
      false,
      +[](const toml::node& n, Draft& d) { return integer_in(n, 1, 3600, d.quic.retry_min_s); }},
 
+    {{"relay", "enabled", SettingKind::boolean, "false",
+      "Let browsers use the server as an HTTPS proxy, on websocket.address and with that certificate."},
+     false,
+     ignore},
+
     {{"routing", "mode", SettingKind::text, "listed", "listed: only the catalog's services; full: all traffic."},
      false,
      +[](const toml::node& n, Draft& d) -> std::string {
@@ -491,7 +514,7 @@ const Entry entries[] = {
      +[](const toml::node& n, Draft& d) { return integer_in(n, 0, 86400, d.c.stats_interval_s); }},
 };
 
-constexpr std::string_view optional_sections[] = {"reality", "websocket", "quic"};
+constexpr std::string_view optional_sections[] = {"reality", "websocket", "quic", "relay"};
 
 bool known(std::string_view section, std::string_view name) {
   return std::any_of(std::begin(entries), std::end(entries),
@@ -513,6 +536,9 @@ std::pair<std::string, std::string> describe(srv::SettingsProblem p) {
       return {"websocket", "cert and key need listen = \"address:port\", not a Unix socket"};
     case srv::SettingsProblem::websocket_and_reality_share_a_port:
       return {"websocket.listen", "uses the same TCP port as reality.listen; choose another, such as 8443"};
+    case srv::SettingsProblem::relay_and_reality_share_a_port:
+      return {"websocket.address",
+              "the relay would use the same TCP port as reality.listen; choose another, such as 0.0.0.0:8443"};
     case srv::SettingsProblem::fake_range:
       return {"routing.fake_range", "expected an IPv4 prefix from /8 to /24"};
     case srv::SettingsProblem::fake_range_overlaps_pool:
@@ -553,7 +579,7 @@ std::expected<DaemonConfig, AppError> config_from(const toml::parse_result& pars
     if (sec == nullptr) {
       continue;
     }
-    bool enabled = true;
+    bool enabled = name != "relay";
     if (const auto* e = sec->get("enabled")) {
       if (auto problem = boolean(*e, enabled); !problem.empty()) {
         return std::unexpected(err(file, std::string(name) + ".enabled", problem));
@@ -568,7 +594,9 @@ std::expected<DaemonConfig, AppError> config_from(const toml::parse_result& pars
     const auto& k = e.info;
     const bool wanted = only_sections.size() == 0 ||
                         std::find(only_sections.begin(), only_sections.end(), k.section) != only_sections.end();
-    if (!on.contains(k.section) || !wanted) {
+    // The relay uses WebSocket's address, domain and certificate, also when WebSocket is off.
+    const bool used = on.contains(k.section) || (k.section == "websocket" && on.contains("relay"));
+    if (!used || !wanted) {
       continue;
     }
     const std::string where = std::string(k.section) + "." + std::string(k.name);
@@ -599,22 +627,25 @@ std::expected<DaemonConfig, AppError> config_from(const toml::parse_result& pars
     }
     s.reality = std::move(d.reality);
   }
-  if (on.contains("websocket")) {
+  if (on.contains("websocket") || on.contains("relay")) {
     if (d.ws_certificate.empty() && (!d.ws_cert.empty() || !d.ws_key.empty())) {
       return std::unexpected(err(file, "websocket.certificate", "set it to \"files\" to use cert and key"));
     }
-    if (d.ws_certificate == "roommate" || d.ws_certificate == "files") {
-      const auto own = d.c.own_certificate.string();
-      d.ws.tls = srv::TlsFiles{own, own};
-      if (d.ws_certificate == "files") {
-        if (d.ws_cert.empty() != d.ws_key.empty()) {
-          return std::unexpected(err(file, d.ws_cert.empty() ? "websocket.cert" : "websocket.key",
-                                     "the certificate file and its key file go together"));
-        }
-        // Without files: the certificate sent with `config import-certificate`.
-        const auto sent = d.c.uploaded_certificate().string();
-        d.ws.tls = d.ws_cert.empty() ? srv::TlsFiles{sent, sent} : srv::TlsFiles{d.ws_cert, d.ws_key};
-      }
+    const bool used = d.ws_certificate == "files" || on.contains("quic") || on.contains("relay");
+    if (d.ws_certificate != "roommate" && used && d.ws_cert.empty() != d.ws_key.empty()) {
+      return std::unexpected(err(file, d.ws_cert.empty() ? "websocket.cert" : "websocket.key",
+                                 "the certificate file and its key file go together"));
+    }
+  }
+  if (on.contains("relay")) {
+    auto& relay = s.relay.emplace();
+    relay.listen = d.ws_address;
+    relay.tls = d.own_https() ? d.own_files() : d.website_files();
+    relay.congestion = d.ws.congestion;
+  }
+  if (on.contains("websocket")) {
+    if (d.own_https()) {
+      d.ws.tls = d.own_files();
       d.ws.listen = d.ws_address;
       d.ws.unix_path.clear();
     }
@@ -633,17 +664,9 @@ std::expected<DaemonConfig, AppError> config_from(const toml::parse_result& pars
           err(file, "quic", "needs [websocket] on: WebSocket clients are the ones that move to QUIC"));
     }
     // One certificate for both: WebSocket's own, or the website's when a web server is in front.
-    if (s.websocket->tls) {
-      d.quic.cert_file = s.websocket->tls->cert_file;
-      d.quic.key_file = s.websocket->tls->key_file;
-    } else if (d.ws_cert.empty() != d.ws_key.empty()) {
-      return std::unexpected(err(file, d.ws_cert.empty() ? "websocket.cert" : "websocket.key",
-                                 "the certificate file and its key file go together"));
-    } else {
-      const auto copy = d.c.website_certificate().string();
-      d.quic.cert_file = d.ws_cert.empty() ? copy : d.ws_cert;
-      d.quic.key_file = d.ws_key.empty() ? copy : d.ws_key;
-    }
+    const auto files = s.websocket->tls ? *s.websocket->tls : d.website_files();
+    d.quic.cert_file = files.cert_file;
+    d.quic.key_file = files.key_file;
     s.quic = std::move(d.quic);
   }
   if (d.c.listed() && d.c.catalog.empty()) {
@@ -685,7 +708,9 @@ Website website(const DaemonConfig& cfg) {
 }
 
 bool uses_website_certificate(const DaemonConfig& cfg) {
-  return cfg.server.quic && cfg.server.quic->cert_file == cfg.website_certificate();
+  const auto copy = cfg.website_certificate();
+  return (cfg.server.quic && cfg.server.quic->cert_file == copy) ||
+         (cfg.server.relay && cfg.server.relay->tls.cert_file == copy);
 }
 
 std::expected<DaemonConfig, AppError> load_config(const std::filesystem::path& path) {

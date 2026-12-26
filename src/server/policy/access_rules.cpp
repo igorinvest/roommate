@@ -6,7 +6,7 @@
 #include <uv.h>
 
 #include "server/dns/dns_proxy.hpp"
-#include "server/sessions/session.hpp"
+#include "server/sessions/stream_user.hpp"
 
 namespace roommate::server {
 
@@ -33,7 +33,7 @@ std::vector<core::Ipv4> read_own_addresses() {
 
 }
 
-std::optional<core::Ipv4> AccessRules::destination(const Session& s, core::Ipv4 dst) {
+std::optional<core::Ipv4> AccessRules::destination(const StreamUser& s, core::Ipv4 dst) {
   if (settings_.routing == RoutingMode::full) {
     return dst;
   }
@@ -51,12 +51,24 @@ bool AccessRules::packet(std::span<const std::uint8_t> pkt) const noexcept {
   return packet_open(settings_.ports, settings_.dns, pkt);
 }
 
-StreamRefusal AccessRules::stream(const Session& s, core::Endpoint& dst) {
+StreamRefusal AccessRules::stream(const StreamUser& s, core::Endpoint& dst) {
   const auto real = destination(s, dst.addr);
   if (!real) {
     return StreamRefusal::policy;
   }
   dst.addr = *real;
+  return reachable(dst);
+}
+
+StreamRefusal AccessRules::named_stream(const StreamUser& s, std::string_view name, core::Endpoint dst) {
+  if (settings_.routing == RoutingMode::listed && CatalogIndex::service_for(s.selection, name) == nullptr &&
+      !s.selection.allowed.contains(dst.addr)) {
+    return StreamRefusal::policy;
+  }
+  return reachable(dst);
+}
+
+StreamRefusal AccessRules::reachable(core::Endpoint dst) {
   if (special_v4(dst.addr)) {
     return StreamRefusal::special;
   }

@@ -23,6 +23,8 @@ Every `roommated` command ends with one of these exit codes:
 
 where `key` is the setting the error is about, or empty. Commands that change users, services or ranges add `"applied":{"state":…,"closed":N,"text":…}`, with `state` one of `applied`, `not_running` (the server takes it when it starts), `by_hand` (no control socket), `refused` or `unreachable`; with the last two the change is saved and the exit code is 4.
 
+`user relay NAME --json` prints what a browser needs for the [relay](server.md#let-browsers-connect-without-the-app): `name`, `server`, `port`, `user`, `password`, `sign_in_host` and `link`, which holds the same for the browser extension.
+
 ## A key that runs only `roommated`
 
 A program that manages the server over SSH can use a key that runs only `roommated` commands. Add it to the login account's `~/.ssh/authorized_keys` like this:

@@ -35,6 +35,7 @@
 #include "machine/certificate.hpp"
 #include "machine/cover_check.hpp"
 #include "machine/ports.hpp"
+#include "machine/relay.hpp"
 #include "messages.hpp"
 #include "platform/linux/server_net.hpp"
 #include "proc.hpp"
@@ -103,7 +104,7 @@ int usage() {
   std::fprintf(
       stderr,
       "usage: roommated [-c CONFIG] [--check] [--net-params] [--reality-keygen] [--reality-check HOST[:PORT] [SNI]]\n"
-      "       roommated [-c CONFIG] user list|add|config|link|remove|enable|disable ... [--json]\n"
+      "       roommated [-c CONFIG] user list|add|config|link|relay|remove|enable|disable ... [--json]\n"
       "       roommated [-c CONFIG] config keys|get|set|unset|import-certificate ... [--json]\n"
       "       roommated [-c CONFIG] certificate\n"
       "       roommated [-c CONFIG] catalog list|add|refresh ... [--json]\n"
@@ -246,6 +247,14 @@ static int run_main(int argc, char** argv) {
     return exit_config;
   }
 
+  if (cfg.server.relay) {
+    if (auto problem = roommated::prepare_relay(cfg)) {
+      report(*problem);
+      std::fprintf(stderr, "error: the relay is off until this is fixed; the rest of the server works\n");
+      cfg.server.relay.reset();
+    }
+  }
+
   sigset_t sigs;
   sigemptyset(&sigs);
   sigaddset(&sigs, SIGINT);
@@ -325,7 +334,7 @@ static int run_main(int argc, char** argv) {
         }
       }
     }
-    if (certificates && ((settings.websocket && settings.websocket->tls) || settings.quic)) {
+    if (certificates && ((settings.websocket && settings.websocket->tls) || settings.quic || settings.relay)) {
       (*server)->reload_certificates();
     }
     if (catalog_files && cfg.listed()) {

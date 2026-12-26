@@ -95,7 +95,7 @@ sudo roommated selftest
 
 You can skip this step: the server already accepts clients. What you choose here is what other people see when they open your server's address or look at its traffic.
 
-Clients connect over **REALITY**, which hides the server behind a website, or over **WebSocket**, an ordinary HTTPS connection that stays open. **QUIC** is the same tunnel over HTTP/3 on UDP; WebSocket clients try it on their own and go back when it does not get through.
+Clients connect over **REALITY**, which hides the server behind a website, or over **WebSocket**, an ordinary HTTPS connection that stays open. **QUIC** is the same tunnel over HTTP/3 on UDP; WebSocket clients try it on their own and go back when it does not get through. [Ways in, compared](ways-in.md) lists the differences. Browsers can also connect without the app, over the [relay](#let-browsers-connect-without-the-app), next to any of these.
 
 These are alternatives. Choose one, or keep what the server has:
 
@@ -269,6 +269,49 @@ Roommate takes port 443 and passes visitors on to your web server. If setup put 
 
 Your web server then sees every visitor as coming from `127.0.0.1`. To let clients use WebSocket as well, over the same port 443, set it up as in "with the VPN behind it", but leave REALITY on.
 
+### Let browsers connect without the app
+
+The relay lets a browser, or another program that supports an HTTPS proxy with a password, open websites through the server. It carries websites but no calls, and only for the program that uses it. It is off on a new server.
+
+You need a domain that points to the server and a certificate for it from a public authority, such as Let's Encrypt. If the server does not have them yet, set them up first: [with your own certificate](#nothing-with-your-own-certificate) or [behind your own website](#your-own-website-with-the-vpn-behind-it). If only REALITY is on, steps 1 and 2 of the first one are enough: WebSocket can stay off.
+
+1. Turn the relay on:
+
+   ```sh
+   sudo roommated config set relay.enabled true
+   ```
+
+   If something is missing, this changes nothing and says what.
+
+2. See which port it uses:
+
+   ```sh
+   sudo roommated config get websocket.address
+   ```
+
+   The relay shares the port of WebSocket. If the server had none, step 1 chose a free one, such as 8443. Allow it in your [firewall](#firewall).
+
+3. Run `sudo roommated restart`.
+4. Print what a user needs:
+
+   ```sh
+   sudo roommated user relay alice
+   ```
+
+   The last line is a link for the [Chrome extension](../apps/Roommate%20Browser/README.md), which does the rest. Send it over a private channel, like an import link: whoever has it can use the server as that user.
+
+**Other programs** need the values above the link: the proxy's address, a user name, a password and a sign-in host. For example, from another machine:
+
+```sh
+curl --proxy-http2 --proxy https://vpn.example.com:443 --proxy-user USER:PASSWORD https://www.example.org
+```
+
+The server does not ask strangers for a password, because that would show that it is a proxy. It asks only when a program wants to reach the **sign-in host**, a secret name that exists only for this. So a program either sends the password with its first request, as `curl` does, or opens the sign-in host once and is asked then. A program that does neither gets "400 Bad Request".
+
+With `routing.mode = "listed"`, the relay opens only the services that are on by default in the [catalog](configuration.md#services). The extension gets that list from the server and sends nothing else to it.
+
+Keep the certificate up to date: when it runs out, browsers stop connecting. The log warns when fewer than 14 days are left.
+
 ## 4. Users
 
 Each user has a name and a secret. Manage them with `roommated user`:
@@ -278,6 +321,7 @@ Each user has a name and a secret. Manage them with `roommated user`:
 | `sudo roommated user add NAME --server ADDRESS` | Adds a user and prints their client configuration and import link. |
 | `sudo roommated user config NAME --server ADDRESS` | Prints the client configuration again. |
 | `sudo roommated user link NAME --server ADDRESS` | Prints the import link again. |
+| `sudo roommated user relay NAME` | Prints the user's link and values for the [relay](#let-browsers-connect-without-the-app). |
 | `sudo roommated user list` | Lists users. |
 | `sudo roommated user disable NAME` / `enable NAME` | Turns a user off or on without deleting them. |
 | `sudo roommated user remove NAME` | Deletes a user. |
@@ -319,6 +363,10 @@ A restart disconnects clients for a moment; they reconnect on their own. If you 
 | `systemctl status roommated` | Whether the service runs. |
 | `journalctl -u roommated -f` | The server log. |
 | `roommated --reality-check HOST` | Whether a website is suitable to pretend to be. The last line says `suitable` or `usable only with care`. |
+
+If another program has taken the port of WebSocket and the relay, and REALITY is on, the server starts with REALITY only: WebSocket, QUIC and the relay stay off until the port is free and you restart. The log names the port. The relay also stays off, and the rest works, when its certificate is missing or not from a public authority.
+
+The self-test does not check the relay; use the `curl` line in [its section](#let-browsers-connect-without-the-app).
 
 ## Firewall
 

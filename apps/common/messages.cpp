@@ -61,6 +61,8 @@ const char* event_text(Event e) {
       return "session closed: user removed or disabled";
     case Event::device_limit:
       return "device refused: the user has too many connected";
+    case Event::certificate_ends:
+      return "the server's certificate ends soon and has not been renewed; browsers will then refuse it";
     case Event::client_connecting:
       return "connecting";
     case Event::client_connected:
@@ -145,6 +147,8 @@ const char* event_id(Event e) {
       return "session_revoked";
     case Event::device_limit:
       return "device_limit";
+    case Event::certificate_ends:
+      return "certificate_ends";
     case Event::client_connecting:
       return "client_connecting";
     case Event::client_connected:
@@ -209,6 +213,8 @@ const char* field_name(Field f) {
       return "streams";
     case Field::streams_refused:
       return "streams_refused";
+    case Field::days:
+      return "days";
     case Field::addr:
       return "addr";
     case Field::port:

@@ -150,6 +150,18 @@ TEST(Ports, OneInUseIsNeverChosen) {
   EXPECT_EQ(second_port(*cfg, [](std::uint16_t, bool) { return false; }), 2053);
 }
 
+TEST(Ports, TheRelayTakesNoneFromRealityOrAWebsite) {
+  const std::string reality =
+      "[tunnel]\npool = \"10.66.0.0/24\"\n[reality]\ntarget = \"a.test:443\"\n"
+      "private_key = \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\"\nshort_ids = [\"aa\"]\n";
+  const auto cfg = parse_config(reality, "s");
+  ASSERT_TRUE(cfg) << cfg.error().text();
+  EXPECT_EQ(relay_port(*cfg, [](std::uint16_t, bool) { return false; }), 8443);
+  EXPECT_EQ(relay_port(*cfg, [](std::uint16_t p, bool) { return p == 8443; }), 2053);
+  // Taken for UDP only: the relay does not use UDP.
+  EXPECT_EQ(relay_port(*cfg, [](std::uint16_t, bool udp) { return udp; }), 8443);
+}
+
 TEST(Setup, OwnServiceOnThePortIsNotAnotherProgram) {
   const auto m = decide({}, machine_with({443}, "roommated", {"site.test"}));
   EXPECT_EQ(m.port, 443);

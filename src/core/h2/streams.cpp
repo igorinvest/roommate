@@ -165,6 +165,41 @@ void Http2Session::refuse(StreamId stream, int status) {
   s.run();
 }
 
+void Http2Session::answer(StreamId stream, const Http2Answer& a) {
+  const auto id = static_cast<std::int32_t>(stream);
+  auto& s = *impl_;
+  Http2Stream* st = s.find(id);
+  if (s.ended || st == nullptr || st->tunnel || st->open || st->refused || !s.is_server) {
+    return;
+  }
+  // What the client still sends is of no use to anyone.
+  st->refused = true;
+  const auto status = std::to_string(a.status);
+  std::vector<nghttp2_nv> nva = {make_nv(":status", status)};
+  for (const auto& [name, value] : a.headers) {
+    nva.push_back(make_nv(name, value));
+  }
+  const nghttp2_data_provider2 dp = body_provider();
+  const bool body = !a.body.empty() && st->request.method != "HEAD";
+  if (body) {
+    st->provider = true;
+    st->fin = true;
+    s.enqueue(*st, id, std::span(reinterpret_cast<const std::uint8_t*>(a.body.data()), a.body.size()));
+  }
+  if (nghttp2_submit_response2(s.ng, id, nva.data(), nva.size(), body ? &dp : nullptr) != 0) {
+    nghttp2_submit_rst_stream(s.ng, NGHTTP2_FLAG_NONE, id, NGHTTP2_INTERNAL_ERROR);
+  }
+  s.run();
+}
+
+void Http2Session::goaway() {
+  if (!impl_->ended) {
+    nghttp2_submit_goaway(impl_->ng, NGHTTP2_FLAG_NONE, nghttp2_session_get_last_proc_stream_id(impl_->ng),
+                          NGHTTP2_NO_ERROR, nullptr, 0);
+    impl_->run();
+  }
+}
+
 bool Http2Session::write(StreamId stream, std::span<const std::uint8_t> data) {
   const auto id = static_cast<std::int32_t>(stream);
   auto& s = *impl_;

@@ -83,6 +83,7 @@ endif()
 if(ROOMMATE_BUILD_TESTS)
   enable_testing()
   roommate_add(tests/unit)
+  roommate_add(tests/browser)
   roommate_add(tests/e2e)
 endif()
 

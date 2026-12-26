@@ -416,6 +416,35 @@ TEST(H2Streams, TunnelGoesBeforeQueuedStreamData) {
   EXPECT_EQ(p.server_data[*id], bulk);
 }
 
+// A server without a tunnel refuses one, and says yes to a stream only when its owner does.
+TEST(H2Streams, PlainServerOpensNoTunnel) {
+  std::vector<std::uint8_t> to_server, to_client;
+  std::unique_ptr<h2::Http2Session> server;
+  std::vector<std::string> asked;
+  h2::Http2Callbacks sc;
+  sc.send = [&](std::span<const std::uint8_t> b) { to_client.insert(to_client.end(), b.begin(), b.end()); };
+  sc.on_plain_request = [&](StreamId id, const h2::Http2Request& r) {
+    asked.push_back(r.method + " " + r.authority);
+    server->answer(id, {400, {{"server", "x"}}, "no"});
+    const auto sent = to_client.size();
+    server->accept(id);
+    server->answer(id, {200, {}, "yes"});
+    EXPECT_EQ(to_client.size(), sent) << "answered twice";
+  };
+  server = std::move(*h2::Http2Session::server(std::move(sc)));
+
+  int tunnel = 0;
+  h2::Http2Callbacks cc;
+  cc.send = [&](std::span<const std::uint8_t> b) { to_server.insert(to_server.end(), b.begin(), b.end()); };
+  cc.on_response = [&](int s) { tunnel = s; };
+  auto client = std::move(*h2::Http2Session::client(std::move(cc), connect_ip()));
+  ASSERT_TRUE(client->open("site.test:443"));
+  ASSERT_TRUE(server->feed(to_server));
+  EXPECT_EQ(asked, std::vector<std::string>{"CONNECT site.test:443"});
+  ASSERT_TRUE(client->feed(to_client));
+  EXPECT_EQ(tunnel, 0);
+}
+
 // Two bulk streams share a backed-up carrier: the second does not wait for the first to finish.
 TEST(H2Streams, StreamsTakeTurnsOnABackedUpCarrier) {
   Streams p;

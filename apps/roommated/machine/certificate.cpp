@@ -99,17 +99,21 @@ std::optional<AppError> make_own_certificate(const std::filesystem::path& file, 
   if (pem.empty()) {
     return cannot("the TLS library failed");
   }
+  return store_once(file, pem);
+}
+
+std::optional<AppError> store_once(const std::filesystem::path& file, const std::string& text) {
   // Written under a name of its own and then linked, which fails when the file is there: a command
-  // and the starting server may both get here, and they must end up with the same certificate.
+  // and the starting server may both get here, and they must end up with the same file.
   const auto fresh = file.string() + "." + std::to_string(::getpid());
-  if (auto problem = store_certificate(fresh, pem)) {
+  if (auto problem = store_certificate(fresh, text)) {
     return problem;
   }
   const int linked = ::link(fresh.c_str(), file.c_str());
   const int why = errno;
   ::unlink(fresh.c_str());
   if (linked != 0 && why != EEXIST) {
-    return cannot(std::strerror(why));
+    return AppError{file.string(), "", std::string("cannot write: ") + std::strerror(why)};
   }
   return std::nullopt;
 }
@@ -284,13 +288,14 @@ roommate::admin::CertificateDoc describe_certificate(const DaemonConfig& cfg, co
 std::optional<AppError> copy_website_certificate(const DaemonConfig& cfg, bool* changed, const WebsiteSources& from) {
   if (cfg.domain.empty()) {
     return AppError{"", "websocket.domain",
-                    "required for QUIC: it uses your website's certificate, found by this name"};
+                    "required for QUIC and the relay: they use your website's certificate, found by this name"};
   }
   const auto found = find_website_certificate(cfg.domain, from);
   if (!found) {
-    return AppError{"", "quic.enabled",
+    return AppError{"", cfg.server.quic ? "quic.enabled" : "relay.enabled",
                     "found no valid certificate for " + cfg.domain +
-                        " in nginx, Caddy or Let's Encrypt on this server, and QUIC needs the one your website uses"};
+                        " in nginx, Caddy or Let's Encrypt on this server, and " +
+                        (cfg.server.quic ? "QUIC" : "the relay") + " needs the one your website uses"};
   }
   const auto to = cfg.website_certificate();
   if (roommate::app::read_file(to) == found->pem) {
@@ -317,7 +322,8 @@ int certificate_command(const std::filesystem::path& config_path) {
   bool changed = false;
   if (auto problem = copy_website_certificate(*cfg, &changed)) {
     roommate::app::report(*problem);
-    return roommate::app::exit_runtime;
+    // The service runs this before it starts. Without a certificate only the relay stays off.
+    return cfg->server.quic ? roommate::app::exit_runtime : roommate::app::exit_ok;
   }
   std::error_code ec;
   if (changed && std::filesystem::exists(cfg->control, ec)) {

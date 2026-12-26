@@ -38,6 +38,7 @@ enum class Event : std::uint16_t {
   certificate_reload_failed = 36,
   session_revoked = 37,
   device_limit = 38,
+  certificate_ends = 39,
   client_connecting = 40,
   client_connected = 41,
   client_disconnected = 42,
@@ -78,6 +79,7 @@ enum class Field : std::uint8_t {
   rejected = 23,
   streams = 24,
   streams_refused = 25,
+  days = 26,
 };
 
 struct LogField {

@@ -15,6 +15,8 @@ public:
   core::Status listen();
   void close();
   bool reload_certificate();
+  // Takes over a connection that came to a port of another front.
+  void take(int fd);
 
 private:
   struct Impl;

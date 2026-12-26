@@ -31,6 +31,18 @@ std::optional<core::proto::CatalogReply> Routing::catalog(const std::string& ver
   return catalog_.wire();
 }
 
+core::proto::RelaySites Routing::relay_sites() const {
+  core::proto::RelaySites out{.all = !listed(), .services = {}};
+  if (listed()) {
+    for (const auto& s : catalog_.wire().services) {
+      if (s.selected && !s.domains.empty()) {
+        out.services.push_back({s.id, s.name, s.domains});
+      }
+    }
+  }
+  return out;
+}
+
 void Routing::choose(Selection& s, const std::vector<std::string>& services) const {
   if (listed()) {
     catalog_.choose(s, services);

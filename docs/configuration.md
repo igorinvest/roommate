@@ -25,6 +25,9 @@ path = "/3f9a1c7e2b5d8a04"
 [quic]
 enabled = false
 
+[relay]
+enabled = false
+
 [routing]
 mode = "listed"
 
@@ -82,6 +85,14 @@ A section that is off may hold unfinished values; they are checked only when it 
 | `listen` | Address and UDP port. | required |
 | `public_port` | The UDP port clients use, if a firewall or NAT maps it to a different one. | the `listen` port |
 | `retry_min_s` | How long a client waits before trying QUIC again after it failed, in seconds. | `30` |
+
+## `[relay]`: a proxy for browsers
+
+| Key | Meaning | Default |
+|---|---|---|
+| `enabled` | Let browsers use the server as an encrypted proxy, without the app. | `false` |
+
+The relay has no port, domain or certificate of its own. It uses `address`, `domain` and the certificate from `[websocket]`, also when `[websocket]` is off. It needs a domain, a certificate from a public authority, and a DNS server in `tunnel.dns` or `routing.resolver`. How to turn it on: [The relay](server.md#let-browsers-connect-without-the-app).
 
 ## `[routing]`, `[server]`, `[log]`
 

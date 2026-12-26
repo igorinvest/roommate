@@ -26,7 +26,18 @@ inline nghttp2_nv make_nv(std::string_view name, std::string_view value) {
 }
 
 struct Http2Event {
-  enum class Kind : std::uint8_t { request, response, body, connect, connect_response, data, fin, closed, writable };
+  enum class Kind : std::uint8_t {
+    request,
+    plain_request,
+    response,
+    body,
+    connect,
+    connect_response,
+    data,
+    fin,
+    closed,
+    writable
+  };
   Http2Event(Kind k, std::int32_t i, int st = 0, std::vector<std::uint8_t> b = {}, std::string t = {})
       : kind(k), id(i), status(st), bytes(std::move(b)), text(std::move(t)) {}
   Kind kind;

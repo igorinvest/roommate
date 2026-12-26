@@ -7,6 +7,7 @@
 #include "core/io/tcp.hpp"
 #include "server/policy/destination.hpp"
 #include "server/server_core.hpp"
+#include "server/sessions/stream_user.hpp"
 
 namespace roommate::server {
 
@@ -23,8 +24,8 @@ struct StreamRelay::Tcp {
   bool early_fin = false;
 };
 
-StreamRelay::StreamRelay(ServerCore& server, std::function<Session*()> session)
-    : server_(server), session_(std::move(session)), timer_(server_.loop()) {
+StreamRelay::StreamRelay(ServerCore& server, std::function<StreamUser*()> user, Accepts accepts)
+    : server_(server), user_(std::move(user)), accepts_(accepts), timer_(server_.loop()) {
   tokens_ = server_.settings().streams.connect_rate;
   refilled_ = server_.loop().now();
   timer_.start(std::chrono::seconds(1), std::chrono::seconds(1), [this] { on_timer(); });
@@ -34,7 +35,7 @@ StreamRelay::~StreamRelay() { close_all(); }
 
 void StreamRelay::bind(core::StreamCarrier& carrier) {
   carrier_ = &carrier;
-  carrier.set_handlers({.on_connect = [this](core::StreamId id, std::string_view a) { on_connect(id, a); },
+  carrier.set_handlers({.on_connect = [this](core::StreamId id, std::string_view a) { connect(id, a); },
                         .on_data = [this](core::StreamId id, std::span<const std::uint8_t> d) { on_data(id, d); },
                         .on_fin = [this](core::StreamId id) { on_fin(id); },
                         .on_closed = [this](core::StreamId id) { on_closed(id); },
@@ -72,19 +73,21 @@ void StreamRelay::refuse(core::StreamId id, StreamRefusal why) {
   }
 }
 
-void StreamRelay::on_connect(core::StreamId id, std::string_view authority) {
+void StreamRelay::connect(core::StreamId id, std::string_view authority) {
   const auto& cfg = server_.settings().streams;
-  if (!cfg.enabled) {
+  // The switch is about how the tunnel sends TCP. Without a tunnel, streams are all there is.
+  if (!cfg.enabled && accepts_ == Accepts::addresses) {
     refuse(id, StreamRefusal::disabled);
     return;
   }
-  Session* session = session_ ? session_() : nullptr;
-  if (session == nullptr) {
+  StreamUser* user = user_ ? user_() : nullptr;
+  if (user == nullptr) {
     refuse(id, StreamRefusal::login);
     return;
   }
   auto dst = parse_authority(authority);
-  if (!dst) {
+  const auto named = !dst && accepts_ == Accepts::names ? parse_named_authority(authority) : std::nullopt;
+  if (!dst && !named) {
     refuse(id, StreamRefusal::malformed);
     return;
   }
@@ -96,20 +99,52 @@ void StreamRelay::on_connect(core::StreamId id, std::string_view authority) {
     refuse(id, StreamRefusal::rate);
     return;
   }
-  if (auto why = server_.rules().stream(*session, *dst); why != StreamRefusal::none) {
-    refuse(id, why);
-    return;
-  }
-  auto sock = core::TcpStream::connect(server_.loop(), core::Address::from(*dst),
-                                       [this, id](int status) { on_connected(id, status); });
-  if (!sock) {
-    refuse(id, StreamRefusal::connect);
-    return;
+  if (dst) {
+    if (auto why = server_.rules().stream(*user, *dst); why != StreamRefusal::none) {
+      refuse(id, why);
+      return;
+    }
   }
   auto t = std::make_unique<Tcp>();
-  t->sock = std::move(*sock);
   t->deadline = server_.loop().now() + std::chrono::milliseconds(cfg.connect_timeout_ms);
   tcps_[id] = std::move(t);
+  if (dst) {
+    open_socket(id, *dst);
+    return;
+  }
+  server_.resolver().lookup(
+      named->name, [this, alive = lifetime_.watch(), id, named = *named](std::optional<core::Ipv4> found) {
+        if (!alive || !tcps_.contains(id)) {
+          return;
+        }
+        StreamUser* user = user_();
+        if (!found || user == nullptr) {
+          give_up(id, found ? StreamRefusal::login : StreamRefusal::name);
+          return;
+        }
+        // The address is checked, not the name: a name can lead anywhere. The socket goes to this same address.
+        const core::Endpoint to{*found, named.port};
+        if (auto why = server_.rules().named_stream(*user, named.name, to); why != StreamRefusal::none) {
+          give_up(id, why);
+          return;
+        }
+        open_socket(id, to);
+      });
+}
+
+void StreamRelay::give_up(core::StreamId id, StreamRefusal why) {
+  close(id);
+  refuse(id, why);
+}
+
+void StreamRelay::open_socket(core::StreamId id, core::Endpoint dst) {
+  auto sock = core::TcpStream::connect(server_.loop(), core::Address::from(dst),
+                                       [this, id](int status) { on_connected(id, status); });
+  if (!sock) {
+    give_up(id, StreamRefusal::connect);
+    return;
+  }
+  tcps_[id]->sock = std::move(*sock);
 }
 
 void StreamRelay::on_connected(core::StreamId id, int status) {
@@ -118,8 +153,7 @@ void StreamRelay::on_connected(core::StreamId id, int status) {
     return;
   }
   if (status != 0) {
-    close(id);
-    refuse(id, StreamRefusal::connect);
+    give_up(id, StreamRefusal::connect);
     return;
   }
   Tcp* t = it->second.get();
@@ -154,7 +188,7 @@ void StreamRelay::on_read(core::StreamId id, std::span<const std::uint8_t> data)
   if (carrier_ == nullptr) {
     return;
   }
-  if (Session* s = session_()) {
+  if (StreamUser* s = user_()) {
     s->stream_down += data.size();
   }
   const bool more = carrier_->write(id, data);
@@ -182,7 +216,7 @@ void StreamRelay::on_data(core::StreamId id, std::span<const std::uint8_t> data)
   if (it == tcps_.end() || data.empty()) {
     return;
   }
-  if (Session* s = session_()) {
+  if (StreamUser* s = user_()) {
     s->stream_up += data.size();
   }
   if (!it->second->connected) {

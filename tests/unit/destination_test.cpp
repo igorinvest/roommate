@@ -38,6 +38,20 @@ TEST(Destination, AuthorityIsAddressAndPort) {
   }
 }
 
+TEST(Destination, NamedAuthority) {
+  const auto d = parse_named_authority("Video.Example.:443");
+  ASSERT_TRUE(d);
+  EXPECT_EQ(d->name, "video.example");
+  EXPECT_EQ(d->port, 443);
+  EXPECT_TRUE(parse_named_authority("my_site.example:80"));
+  for (const char* bad :
+       {"video.example", "video.example:", "video.example:0", "video.example:65536", "video.example:44x", ":443",
+        ".:443", "video..example:443", "localhost:443", "203.0.113.5:443", "[::1]:443", "::1:443", "a b.example:443",
+        "user@video.example:443", "video.example/x:443", "-a.example:443"}) {
+    EXPECT_FALSE(parse_named_authority(bad)) << bad;
+  }
+}
+
 TEST(Destination, PortsBlockedAndAllowed) {
   const auto site = *Ipv4::parse("203.0.113.7");
   const std::vector<Ipv4> dns{*Ipv4::parse("1.1.1.1")};

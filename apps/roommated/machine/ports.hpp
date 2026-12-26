@@ -25,6 +25,9 @@ std::optional<std::uint16_t> choose_port(bool udp_too, const PortTaken& taken);
 // Chosen the same way, for one more way in: not 443, and none that the configuration already uses.
 std::optional<std::uint16_t> second_port(const DaemonConfig& cfg, const PortTaken& taken = taken_here);
 
+// Chosen the same way, for a relay on a server that has no HTTPS port of its own yet. `cfg` is without the relay.
+std::optional<std::uint16_t> relay_port(const DaemonConfig& cfg, const PortTaken& taken = taken_here);
+
 // The TCP port devices connect to for each way in. WebSocket's is the web server's when one is in front.
 struct DevicePorts {
   std::optional<std::uint16_t> reality;

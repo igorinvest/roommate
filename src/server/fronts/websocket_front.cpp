@@ -16,7 +16,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "server/fronts/certificate_files.hpp"
 #include "server/fronts/h2_link.hpp"
+#include "server/fronts/listener_options.hpp"
+#include "server/fronts/stranger_page.hpp"
 #include "server/server_core.hpp"
 #include "server/sessions/logins.hpp"
 
@@ -112,12 +115,8 @@ public:
   virtual core::Status listen() = 0;
   virtual void close() = 0;
   virtual bool reload_certificate() = 0;
+  virtual void take(int fd) = 0;
 };
-
-bool load_pair(SSL_CTX* ctx, const std::string& cert, const std::string& key) {
-  return SSL_CTX_use_certificate_chain_file(ctx, cert.c_str()) == 1 &&
-         SSL_CTX_use_PrivateKey_file(ctx, key.c_str(), SSL_FILETYPE_PEM) == 1 && SSL_CTX_check_private_key(ctx) == 1;
-}
 
 int select_http1(SSL*, const unsigned char** out, unsigned char* out_len, const unsigned char* in, unsigned in_len,
                  void*) {
@@ -196,7 +195,18 @@ public:
     };
     b.close = [this](Ws<SSL>* ws, int, std::string_view) { on_close(ws); };
     app_->template ws<SocketData<SSL>>(set.path, std::move(b));
-    app_->any("/*", [](auto* res, auto*) { res->writeStatus("404 Not Found")->end(); });
+    app_->any("/*", [](auto* res, auto* req) {
+      const auto page = stranger_page(req->getCaseSensitiveMethod());
+      res->writeStatus(std::to_string(page.status) + " " + std::string(page.reason))
+          ->writeHeader("Server", stranger_server)
+          ->writeHeader("Date", http_date())
+          ->writeHeader("Content-Type", stranger_type)
+          ->end(page.body);
+    });
+    // The relay has the port then, and passes WebSocket clients on (take).
+    if (SSL && server_.settings().relay) {
+      return {};
+    }
     if (const auto& unix_path = set.unix_path; !unix_path.empty()) {
       (void)::unlink(unix_path.c_str());
       app_->listen([this](us_listen_socket_t* ls) { listen_socket_ = ls; }, unix_path);
@@ -207,7 +217,9 @@ public:
     } else {
       app_->listen(set.listen.addr.str(), set.listen.port, [this](us_listen_socket_t* ls) { listen_socket_ = ls; });
       if (listen_socket_ != nullptr) {
-        tune_listener();
+        const auto fd = reinterpret_cast<std::intptr_t>(
+            us_socket_get_native_handle(0, reinterpret_cast<us_socket_t*>(listen_socket_)));
+        set_listener_options(server_, static_cast<int>(fd), set.congestion);
       }
     }
     if (listen_socket_ == nullptr) {
@@ -215,6 +227,8 @@ public:
     }
     return {};
   }
+
+  void take(int fd) override { app_->adoptSocket(fd, ""); }
 
   void close() override {
     if (listen_socket_ != nullptr) {
@@ -229,36 +243,13 @@ public:
 
   bool reload_certificate() override {
     if constexpr (SSL) {
-      const auto& tls = *server_.settings().websocket->tls;
-      bssl::UniquePtr<SSL_CTX> check(SSL_CTX_new(TLS_method()));
-      if (!check || !load_pair(check.get(), tls.cert_file, tls.key_file)) {
-        return false;
-      }
-      return load_pair(static_cast<SSL_CTX*>(app_->getNativeHandle()), tls.cert_file, tls.key_file);
+      return replace_certificate(static_cast<SSL_CTX*>(app_->getNativeHandle()), *server_.settings().websocket->tls);
     } else {
       return true;
     }
   }
 
 private:
-  // Accepted sockets inherit both: BBR keeps speed up on lossy paths, and unsent bytes wait in the
-  // HTTP/2 session, where the tunnel goes first.
-  void tune_listener() {
-    const int fd = static_cast<int>(reinterpret_cast<std::intptr_t>(
-        us_socket_get_native_handle(0, reinterpret_cast<us_socket_t*>(listen_socket_))));
-#ifdef TCP_CONGESTION
-    if (const auto& cc = server_.settings().websocket->congestion; !cc.empty()) {
-      if (::setsockopt(fd, IPPROTO_TCP, TCP_CONGESTION, cc.data(), static_cast<socklen_t>(cc.size())) != 0) {
-        server_.log(log::Level::warn, log::Event::congestion_unavailable, {});
-      }
-    }
-#endif
-#ifdef TCP_NOTSENT_LOWAT
-    const int lowat = core::h2::socket_unsent;
-    (void)::setsockopt(fd, IPPROTO_TCP, TCP_NOTSENT_LOWAT, &lowat, sizeof lowat);
-#endif
-  }
-
   void on_close(Ws<SSL>* ws) {
     sockets_.erase(ws);
     auto* d = ws->getUserData();
@@ -304,5 +295,7 @@ core::Status WebSocketFront::listen() { return impl_->listener->listen(); }
 void WebSocketFront::close() { impl_->listener->close(); }
 
 bool WebSocketFront::reload_certificate() { return impl_->listener->reload_certificate(); }
+
+void WebSocketFront::take(int fd) { impl_->listener->take(fd); }
 
 }

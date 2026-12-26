@@ -29,6 +29,11 @@ constexpr std::array docs{
                 "copy up to date.",
                 "", ""},
 
+    SettingText{"relay.enabled", "Relay for browsers", "advanced",
+                "Lets a browser use the server as an encrypted proxy, without the app. Needs a domain and a "
+                "certificate from a public authority. Uses the same address and port as WebSocket.",
+                "", ""},
+
     SettingText{"reality.target", "Website's address", "advanced",
                 "Where the website visitors see is, as host:port. Choosing it in Website fills this in; change it only "
                 "when the same site moves.",

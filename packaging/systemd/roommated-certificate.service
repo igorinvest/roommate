@@ -1,5 +1,5 @@
 [Unit]
-Description=Roommate VPN server: take the website's renewed certificate for QUIC
+Description=Roommate VPN server: take the website's renewed certificate for QUIC and the relay
 After=network-online.target
 
 [Service]

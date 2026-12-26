@@ -46,6 +46,11 @@ key = ""
 enabled = true
 listen = "0.0.0.0:443"
 
+# The relay: lets browsers use this server as an encrypted proxy, without the app. It uses address, domain and the
+# certificate from [websocket], also when WebSocket is off. Needs a domain and a certificate from a public authority.
+[relay]
+enabled = false
+
 # Which traffic goes through the VPN: "listed" (only the services in catalog.toml)
 # or "full" (everything).
 [routing]

@@ -40,6 +40,9 @@ std::optional<SettingsProblem> check(const ServerSettings& settings) {
       return problem;
     }
   }
+  if (settings.relay && settings.reality && same_address(settings.relay->listen, settings.reality->listen)) {
+    return SettingsProblem::relay_and_reality_share_a_port;
+  }
   if (settings.fake_range.len < 8 || settings.fake_range.len > 24) {
     return SettingsProblem::fake_range;
   }

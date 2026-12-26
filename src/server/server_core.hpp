@@ -6,10 +6,12 @@
 #include "core/io/loop.hpp"
 #include "server/counters.hpp"
 #include "server/dns/dns_proxy.hpp"
+#include "server/dns/resolver.hpp"
 #include "server/packet_path.hpp"
 #include "server/policy/access_rules.hpp"
 #include "server/policy/routing.hpp"
 #include "server/server.hpp"
+#include "server/sessions/relay_users.hpp"
 #include "server/sessions/sessions.hpp"
 #include "server/sessions/transport_switch.hpp"
 
@@ -18,6 +20,7 @@ namespace roommate::server {
 class WebSocketFront;
 class QuicFront;
 class RealityFront;
+class RelayFront;
 class Logins;
 
 // Owns the parts of the server, starts and stops them, and lets them find each other. All parts run on
@@ -45,6 +48,8 @@ public:
   AccessRules& rules() noexcept { return rules_; }
   TransportSwitch& transports() noexcept { return transports_; }
   Logins& logins() noexcept { return *logins_; }
+  RelayUsers& relay_users() noexcept { return relay_users_; }
+  Resolver& resolver() noexcept { return resolver_; }
   // Null when QUIC is off.
   QuicFront* quic() noexcept { return quic_.get(); }
 
@@ -53,6 +58,8 @@ public:
 private:
   void load_catalog();
   core::Status start_listeners();
+  core::Status start_https();
+  core::Status started(const core::Status& s, std::uint16_t port);
   void stop_listeners();
   void shut_down();
   void log_reload(bool ok, std::initializer_list<log::LogField> fields);
@@ -63,14 +70,17 @@ private:
   Counters counters_;
   Sessions sessions_;
   DnsProxy dns_;
+  Resolver resolver_;
   Routing routing_;
   AccessRules rules_;
   PacketPath packets_;
   TransportSwitch transports_;
   std::unique_ptr<Logins> logins_;
+  RelayUsers relay_users_;
   std::unique_ptr<WebSocketFront> websocket_;
   std::unique_ptr<QuicFront> quic_;
   std::unique_ptr<RealityFront> reality_;
+  std::unique_ptr<RelayFront> relay_;
   std::unique_ptr<core::Timer> sweep_;
 };
 

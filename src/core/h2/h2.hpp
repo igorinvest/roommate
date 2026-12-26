@@ -6,6 +6,8 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "core/base/errc.hpp"
 #include "core/io/stream_window.hpp"
@@ -28,6 +30,14 @@ struct Http2Request {
   std::string scheme;
   std::string authority;
   std::string path;
+  std::string authorization{};
+  std::string proxy_authorization{};
+};
+
+struct Http2Answer {
+  int status = 200;
+  std::vector<std::pair<std::string, std::string>> headers;  // names in lower case
+  std::string body;
 };
 
 // Events are delivered after feed() (or the call that caused them) has left nghttp2, never from inside
@@ -46,6 +56,10 @@ struct Http2Callbacks {
   std::function<void(int status)> on_response;
   std::function<void(std::span<const std::uint8_t>)> on_body;
   std::function<void()> on_end;
+
+  // Set: a server without a tunnel. Every request comes here, whatever its method; a CONNECT is answered with
+  // accept() or refuse(), as on any StreamCarrier, and any request with answer().
+  std::function<void(StreamId, const Http2Request&)> on_plain_request{};
 };
 
 struct Http2Settings {
@@ -87,6 +101,9 @@ public:
   void finish(StreamId id) override;
   void reset(StreamId id) override;
   void consumed(StreamId id, std::size_t n) override;
+  void answer(StreamId id, const Http2Answer& a);
+  // Tells the peer to open no more streams here.
+  void goaway();
   std::size_t streams() const noexcept;
   std::size_t stream_bytes_queued() const noexcept;
 

@@ -7,6 +7,7 @@
 
 #include "core/base/net.hpp"
 #include "core/reality/reality.hpp"
+#include "core/wire/auth.hpp"
 #include "core/wire/capsule.hpp"
 #include "core/wire/proto.hpp"
 #include "server/policy/destination.hpp"
@@ -71,6 +72,17 @@ struct WebSocketSettings {
   bool operator==(const WebSocketSettings&) const = default;
 };
 
+// The relay: an HTTPS proxy for browsers. When WebSocket does TLS itself, both have the same address and certificate.
+struct RelaySettings {
+  core::Endpoint listen{core::Ipv4{0}, 443};
+  TlsFiles tls;
+  core::auth::RelayServerKey key{};
+  // The one name for which a browser without a key is asked for it; see auth::relay_sign_in_host.
+  std::string sign_in_host;
+  std::string congestion = "bbr";
+  bool operator==(const RelaySettings&) const = default;
+};
+
 // TCP streams: CONNECT host:port over HTTP/2 inside the tunnel; the server opens the socket.
 struct StreamSettings {
   bool enabled = true;
@@ -93,6 +105,7 @@ struct ServerSettings {
   std::vector<core::capsule::IpRange> routes;
   std::optional<QuicSettings> quic;
   std::optional<RealitySettings> reality;
+  std::optional<RelaySettings> relay;
   unsigned resume_window_s = 120;
   unsigned max_devices = 10;  // sessions of one user at once
   RoutingMode routing = RoutingMode::full;
@@ -117,6 +130,7 @@ enum class SettingsProblem : std::uint8_t {
   websocket_path,
   websocket_tls_on_unix_socket,
   websocket_and_reality_share_a_port,
+  relay_and_reality_share_a_port,
   fake_range,
   fake_range_overlaps_pool,
   no_way_in,

@@ -13,7 +13,7 @@ namespace roommate::server {
 class ServerCore;
 
 // Logged as a code.
-enum class LoginFailure : std::uint8_t { token = 1, proof = 2 };
+enum class LoginFailure : std::uint8_t { token = 1, proof = 2, relay_key = 3 };
 
 class Logins {
 public:

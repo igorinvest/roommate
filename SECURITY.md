@@ -35,6 +35,8 @@ Say what happens, how to repeat it, and which commit you built from. Leave out i
 1. *REALITY only:* the client's first message carries an encrypted stamp with the time and an ID. Making one takes the server's public key and the ID, which are in every link. The server accepts each stamp once, and only within 2 minutes of its own time. Every other connection is passed on to the website.
 2. *Always:* the user signs in inside the encrypted connection. The server sends a random number, and the client answers with an HMAC-SHA-256 of it made with the user's secret. The secret itself is never sent.
 
+*The relay* works differently, because browsers can only send a password. The server makes a key for each user from the user's secret and a key of its own, and the browser sends it with every request, inside TLS. The server checks it each time. The user's secret is not sent and cannot be worked out from the key. Someone without a key gets the answers of an ordinary web server.
+
 Moving a session to QUIC takes a token that the server makes for that session. It works once and expires after 60 seconds. The client also proves again that it has the user's secret.
 
 **Clients reach only the internet.** The server refuses connections from clients to itself, to other clients, and to private, loopback, link-local, multicast and reserved addresses. It also refuses port 25 by default. The rules are applied both in the server's firewall and in the program. In `listed` mode the server also refuses every destination that is not in the services the client chose.
@@ -46,6 +48,8 @@ Moving a session to QUIC takes a token that the server makes for that session. I
 | Secret | Where it is | If someone gets it |
 |---|---|---|
 | A user's link or configuration | The user's device; on the server in `users.toml` | They can use the VPN as that user. Remove the user and add them again. |
+| A user's relay password | The browser; the server makes it from `users.toml` and `relay.key` | They can use the relay as that user, but not sign in to the VPN. Remove the user and add them again. |
+| `relay.key` | `/var/lib/roommated/` | They can find out that the server has a relay, but cannot use it without a user's secret. Delete the file and restart; every relay password then changes. |
 | REALITY's `private_key` | `server.toml` | They can pose as your server and recognise its clients' first messages. Make a new key with `roommated --reality-keygen`; everyone needs a new link. |
 | `reality.short_ids`, `websocket.path` | `server.toml` and every link | They can find out that the server runs Roommate, but cannot sign in. Change them; everyone needs a new link. |
 | Certificate keys | `/var/lib/roommated/` | They can pose as your server to WebSocket and QUIC clients. Replace the certificate; send new links if yours carry its fingerprint. |
@@ -78,6 +82,8 @@ A program or the app can manage the server with an SSH key that runs only `roomm
 - **It does not make you anonymous.** The operator sees where your traffic goes, and websites can still recognise you by your accounts and browser.
 - **There is no kill switch.** While the client reconnects, its routes stay, and traffic for the tunnel waits. When the client is stopped or crashes, traffic goes directly again.
 - **The tunnel carries only IPv4.** In `full` mode the client blocks IPv6 beyond the local network, so that it cannot go around the tunnel; apps then use IPv4. In `listed` mode IPv6 is left alone, but listed sites get only IPv4 addresses.
+- **The browser extension keeps its link unencrypted** in the browser's profile. Private windows go directly until the user allows the extension there.
+- **The relay covers one program.** Only websites that the browser opens through it go to the server; calls, and everything else on the device, go directly.
 - **Local networks stay reachable** outside the tunnel, also in `full` mode.
 - **Hiding is best effort.** Someone who studies the traffic may still tell that it is a VPN.
 - **A web server in front sees what is inside its TLS connection**, including sign-ins and tunnel traffic, because it decrypts it. Run it on the same machine.

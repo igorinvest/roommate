@@ -47,6 +47,14 @@ DevicePorts device_ports(const DaemonConfig& cfg) {
   return out;
 }
 
+std::optional<std::uint16_t> relay_port(const DaemonConfig& cfg, const PortTaken& taken) {
+  const auto ours = listeners(cfg);
+  return choose_port(false, [&](std::uint16_t port, bool udp) {
+    return taken(port, udp) ||
+           std::any_of(ours.begin(), ours.end(), [&](const Listener& l) { return !l.udp && l.at.port == port; });
+  });
+}
+
 std::vector<Listener> listeners(const DaemonConfig& cfg) {
   const auto& s = cfg.server;
   std::vector<Listener> out;
@@ -55,6 +63,9 @@ std::vector<Listener> listeners(const DaemonConfig& cfg) {
   }
   if (s.websocket && s.websocket->tls) {
     out.push_back({s.websocket->listen, false, "WebSocket", "websocket.address"});
+  }
+  if (s.relay && !(s.websocket && s.websocket->tls)) {
+    out.push_back({s.relay->listen, false, "the relay", "websocket.address"});
   }
   if (s.quic) {
     out.push_back({s.quic->listen, true, "QUIC", "quic.listen"});

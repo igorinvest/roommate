@@ -67,6 +67,17 @@ struct UserProfileDoc {
   std::string link;
 };
 
+// What a browser needs to use the relay as this user.
+struct UserRelayDoc {
+  std::string name;
+  std::string server;
+  std::uint16_t port = 0;
+  std::string user;
+  std::string password;
+  std::string sign_in_host;
+  std::string link;  // the same, to paste into the browser extension
+};
+
 struct UserChangedDoc {
   UserDoc user;
   UserEdit change = UserEdit::enabled;

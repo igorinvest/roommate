@@ -53,6 +53,9 @@ std::string check_uploaded(const std::string& pem);
 // Writes a PEM file with a key, readable only by the owner of its directory.
 std::optional<AppError> store_certificate(const std::filesystem::path& file, const std::string& pem);
 
+// The same for a file that must never change once it is there: an existing one is kept.
+std::optional<AppError> store_once(const std::filesystem::path& file, const std::string& text);
+
 // `roommated certificate`: brings the copy up to date, and has the running server take a new one. The
 // service runs it when it starts, and a timer runs it daily, because web servers renew certificates.
 int certificate_command(const std::filesystem::path& config_path);

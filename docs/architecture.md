@@ -1,191 +1,112 @@
 # Architecture
 
-This page explains how Roommate VPN works inside and where to find each part in the source. It is for people who want to read or change the code. To run a server, see [Server](server.md); for what is protected and what is not, see [Security](../SECURITY.md).
+This page explains how Roommate VPN works inside. It follows one connection from the device to a website, and names no files: those are in the [source map](source-map.md). To run a server, see [Server](server.md); for what is protected and what is not, see [Security](../SECURITY.md).
 
-## The programs
+## The parts
 
-| Program | What it is | Source |
-|---|---|---|
-| `roommated` | The server, and the commands that manage it. Linux. | `apps/roommated` |
-| Roommate app | The client for macOS, iPhone and iPad. It can also manage servers over SSH. | `apps/Roommate Swift` |
-| `roommate` | The client that the end-to-end tests run. | `apps/roommate` |
+The **client** runs on the user's device, inside the Roommate app. It takes the traffic that should go through the VPN and sends it, encrypted, to the server.
 
-The client and server logic is in libraries under `src`. The programs read the configuration, supply the operating system's parts, and turn results into text.
+The **server** is a program called `roommated` on a Linux machine. It decrypts the traffic, sends it on to the internet from its own address, and returns the answers.
 
-```mermaid
-flowchart TD
-  app["Roommate app<br/>(Swift)"] --> apple["src/platform/apple<br/>C interface to the client"]
-  app --> manager["src/manager<br/>servers over SSH"]
-  cli["apps/roommate"] --> client
-  cli --> platform["src/platform/linux, macos<br/>interfaces, routes, DNS"]
-  apple --> client["src/client"]
-  daemon["apps/roommated"] --> server["src/server"]
-  daemon --> platform
-  daemon --> admin["src/admin<br/>JSON of the commands"]
-  manager --> admin
-  client --> core["src/core"]
-  server --> core
-```
-
-Dependencies go one way. `src/client` and `src/server` do not use each other; what both need is in `src/core`. Both reach the operating system only through interfaces that the programs implement: `Platform` in `src/client/platform.hpp`, and `ServerHooks` in `src/server/platform.hpp`.
+Both meet the operating system at a **tunnel interface**. This is a network interface like the one for Wi-Fi, but made by a program: what the system sends to it, the program receives.
 
 ## What happens when a client connects
 
-The example uses REALITY and a server at `203.0.113.5`.
+In this example the server has the address `203.0.113.5` and stands in front of the website `www.example.com`.
 
-1. **The client opens a TCP connection** to `203.0.113.5:443` and starts TLS. Its first message is the one Chrome sends, with the name of the website the server stands in front of. One field that Chrome fills with random bytes holds an encrypted stamp instead.
-2. **The server reads the first message.** If the stamp is valid, the server finishes TLS itself. If not, it connects to the website and passes the bytes both ways, so the visitor gets the real website. (`src/server/fronts/reality_front.cpp`)
-3. **The user signs in.** Inside TLS the client opens an HTTP/2 stream and sends its token. The server answers with a random number, and the client proves that it has the user's secret. (`src/server/sessions/logins.cpp`)
-4. **The server sets up the session.** It sends a session ID, the client's address, such as `10.66.0.2`, the DNS servers, the routes, the ways in that it has, and in listed mode the version of its catalog.
-5. **The client configures the device:** it creates the tunnel interface and sets addresses, routes and DNS.
+1. **The client opens a connection** to `203.0.113.5`, as a browser opening `www.example.com` would. Its first message looks like Chrome's. One field that Chrome fills with random bytes holds an encrypted stamp instead.
+2. **The server looks for the stamp.** If it is valid, the server answers the client itself. If not, it only passes the bytes between the visitor and the real website.
+3. **The user signs in.** The client names its user, and the server answers with a random number. From that number and the user's secret the client makes a proof. The secret itself is not sent.
+4. **The server opens a session.** A session is what the server remembers about a connected device: the user, the address it has inside the VPN, such as `10.66.0.2`, and the services it chose.
+5. **The client sets up the device.** It creates the tunnel interface and tells the system which traffic to send there.
 
-With WebSocket, steps 1 and 2 are an ordinary HTTPS connection and a WebSocket upgrade on the secret path. The rest is the same.
-
-If the connection drops, the client connects again and names its session. For 2 minutes the server keeps the session, with its address, so connections inside the tunnel can go on.
+If the connection is lost, for example when a phone leaves Wi-Fi, the client connects again and names its session. The server keeps the session for 2 minutes, so the device gets the same address back.
 
 ## Ways in
 
-Each way in is a listener in `src/server/fronts`, called a front. All of them hand their connections to the same sessions.
+The example used REALITY. There are four ways in, and a server can offer several. [Ways in, compared](ways-in.md) sets them side by side.
 
-| Way in | Server | Client | Carries |
-|---|---|---|---|
-| REALITY | `reality_front.cpp` | `ws_client.cpp` | HTTP/2 inside TLS on TCP |
-| WebSocket | `websocket_front.cpp` | `ws_client.cpp` | HTTP/2 inside a WebSocket on TCP |
-| QUIC | `quic_front.cpp` | `quic_path.cpp` | HTTP/3 on UDP |
+| Way in | What it looks like from outside | How the server knows a client |
+|---|---|---|
+| REALITY | A visit to the website the server stands in front of | The stamp in the first message |
+| WebSocket | An ordinary HTTPS connection | A secret path in the web address |
+| QUIC | HTTP/3, the protocol browsers use over UDP | A one-time token |
+| Relay | An ordinary HTTPS connection | A key with every request |
 
-QUIC is not a way to sign in. After a client signs in over WebSocket, the server offers it a one-time token for QUIC. The client tries it while the tunnel already works, moves over when it gets through, and goes back when it fails. The rules for this are one small state machine that both sides use, `src/core/transport`.
+The first three are for the app. The relay is for browsers. A small extension tells the browser which sites to send there; the connection itself is the browser's own.
 
-An import link holds one way in. After each sign-in the server tells the client all the ways it has, and the client keeps that list for the next connection.
+A way in does not carry traffic to the internet. It accepts one kind of connection and turns it into a form that the rest of the server understands. Everything after that is shared:
+
+```mermaid
+flowchart TD
+  client["Client in the app"] -->|"TCP, looks like a visit to a website"| reality["REALITY"]
+  client -->|"TCP, an HTTPS connection"| websocket["WebSocket"]
+  client -->|"UDP, after signing in over WebSocket"| quic["QUIC"]
+  reality -->|"stamp is valid, user signs in"| session["Session<br/>the user, the address in the VPN, the chosen services"]
+  websocket -->|"path is right, user signs in"| session
+  quic -->|"token is valid"| session
+  browser["Browser"] -->|"TCP, an HTTPS connection"| relay["Relay"]
+  session -->|"IP packets: calls, ping, everything else"| packets["Packets<br/>the server's tunnel interface"]
+  session -->|"bytes of TCP connections: most websites"| streams["Streams<br/>one connection to a website for each"]
+  relay -->|"key is right: one stream for each request"| streams
+  packets -->|"Linux sends them on"| internet["Internet"]
+  streams -->|"the server connects itself"| internet
+```
+
+Answers come back the same way.
+
+**QUIC is only a faster path.** Nobody signs in over it. After a client signs in over WebSocket, the server gives it a token for QUIC. The client tries QUIC while the first connection already works, moves over if it gets through, and goes back if it stops working. The session stays the same. Clients on REALITY are not offered QUIC.
+
+**The relay works without a session.** Say a browser uses it to open `video.example`:
+
+1. The browser opens an HTTPS connection to the server and keeps it open.
+2. For each connection to a website it sends one request, "connect me to `video.example`", with the user's key.
+3. The server checks the key, looks up the name, and checks that the user may go to that address. Then it connects, and the request becomes a stream: from now on bytes pass both ways, without another check.
+
+The browser's traffic never becomes packets, so it needs no address in the VPN. That is also why the relay carries websites but no calls.
+
+The relay and WebSocket share one port. The first message of a connection says which version of HTTP the program speaks: browsers offer HTTP/2 and go to the relay, and the app's WebSocket offers only HTTP/1.1. A visitor without a key gets the same answer from both, "404 Not Found".
+
+An import link holds one way in. After signing in, the client learns the others from the server and keeps them for the next connection.
 
 ## Two ways to carry traffic
 
-**Packets.** The client reads IP packets from the tunnel interface and sends them to the server, which writes them to its own tunnel interface. Linux then forwards them to the internet with the server's address. This carries everything: TCP, UDP and ping.
+**Packets.** Whatever an app sends arrives at the tunnel interface as packets. The client passes them to the server, the server puts them into its own tunnel interface, and Linux sends them to the internet. This works for everything: websites, calls, ping.
 
-**Streams.** For TCP, sending packets inside another TCP connection is slow when the network loses data, because both layers send it again. So the client ends the app's TCP connection itself, with a small TCP stack ([lwIP](https://savannah.nongnu.org/projects/lwip/)), and sends only the bytes, each connection as its own stream. The server opens the connection to the website. The app hears "connected" only after the server has connected.
+**Streams.** Most apps use TCP, which sends lost data again. The connection to the server is often TCP too. If one runs inside the other, both send the same lost data again, and everything slows down. So for TCP the client does not pass on packets. It takes the bytes out of the app's connection and sends only those, and the server opens a connection of its own to the website. Each app connection becomes one stream.
 
-Streams are used for TCP whenever the server offers them, and packets for the rest. The client can be told to use only packets.
+Many streams share one connection to the server. When an app stops reading, for example because a video is paused, its data has to wait. Each stream may hold only a limited amount, so a paused video neither fills the memory nor holds up the other apps.
 
-All streams share one connection, and an app may stop reading, for example when a video is paused. What waits for such an app must not fill the memory or hold up the others. So each stream may take at most half of what the others leave free, and its limit grows only while its app reads fast. An iPhone gives the VPN about 50 MB; `src/core/io/stream_window.hpp` keeps waiting downloads well below that.
+A stream ends when the connection that carries it is lost, and the app opens a new one. Packets just continue on the next connection.
 
-| Part | Source |
-|---|---|
-| Messages, addresses and packets on the wire | `src/core/wire`, `src/core/tunnel` |
-| HTTP/2 and HTTP/3 | `src/core/h2`, `src/core/quic` |
-| What both offer for TCP streams (`StreamCarrier`) | `src/core/io/streams.hpp` |
-| Padding that hides sizes (REALITY) | `src/core/tunnel/shaping.cpp` |
-| Streams, client end | `src/client/streams` |
-| Streams, server end | `src/server/stream_relay.cpp` |
+## Sending only some services
 
-## Listed mode
+A server can send all traffic or only some of it. In `listed` mode only chosen services go through the VPN, and everything else goes directly. The server has a list of services, the catalog, with the domain names and addresses of each. The client chooses from it.
 
-In `listed` mode only chosen services go through the VPN. The server has a catalog of services, each with domain names and address ranges. The client chooses from it, and the server keeps the choice with the session.
+A name needs an extra step, because the addresses behind it change and other websites may share them. Say `video.example` is chosen:
 
-Address ranges become routes on the client. Domain names need one more step, because the addresses behind a name change. For example, `video.example` is listed:
+1. An app asks for the address of `video.example`. The client sees that the name is chosen and asks the server. For other names it asks the device's usual DNS server.
+2. The server finds the real address, `198.51.100.20`. It does not send that one, but a placeholder, `198.18.0.5`, and remembers what it stands for.
+3. The app connects to `198.18.0.5`. All placeholders go through the tunnel, so this connection does too, and the server puts the real address back.
 
-1. An app asks for the address of `video.example`. The client handles DNS on the device, sees that the name is listed, and asks the server through the tunnel. Other names go to the device's usual DNS server.
-2. The server looks the name up and gets `198.51.100.20`. It answers with a placeholder address from a reserved range, such as `198.18.0.5`, and remembers which real address it stands for.
-3. The client has a route for the whole placeholder range, so the app's connection to `198.18.0.5` goes into the tunnel. The server puts the real address back.
+So only `video.example` uses the tunnel, even if another website has the same address.
 
-This way only that name uses the tunnel, even if other websites share its address.
+The server checks all traffic against the services the client chose. A client that changes its own settings gets nothing more.
 
-An app may remember a placeholder address longer than the server does, for example when the server restarted. The server refuses such a connection at once, so the app looks the name up again. A restarted server also starts at a random place in the range, so an old address does not lead to another site.
+The relay needs no placeholders, because the browser sends the name itself. A browser cannot choose services, so it gets the ones that are on by default in the catalog.
 
-The server checks every packet and stream against the services the client chose, so a client that changes its routes gets nothing more.
+An app may still use a placeholder that the server forgot in a restart. The server refuses that connection at once, and the app asks for the name again.
 
-| Part | Source |
-|---|---|
-| Catalog and choices | `src/server/policy/catalog_index.cpp`, `src/server/policy/routing.cpp` |
-| DNS, client | `src/client/dns` |
-| DNS and placeholder addresses, server | `src/server/dns` |
-| Which destinations are allowed | `src/server/policy/access_rules.cpp`, `src/server/policy/destination.cpp` |
-| Daily download of address ranges | `apps/roommated/commands/catalog_cli.cpp` |
+## Many clients at once
 
-## Inside the server
+The server does all of this in one thread. It does not wait for any one client: when something arrives, on whichever connection, it handles that and goes on to the next. So no two pieces of code change a session at the same time. The client works the same way.
 
-One thread runs an event loop ([libuv](https://libuv.org)) and owns all sessions, so session code needs no locks. `ServerCore` in `src/server/server_core.hpp` owns the parts, starts and stops them, and lets them find each other.
+## Changing a running server
 
-| Part | What it does | Source in `src/server` |
-|---|---|---|
-| `Sessions` | Opens, finds and closes sessions; counts what each user moved | `sessions/sessions.cpp` |
-| `Logins` | Signs users in and answers their messages | `sessions/logins.cpp` |
-| `TransportSwitch` | Decides which connection carries a session's traffic | `sessions/transport_switch.cpp` |
-| `PacketPath` | Moves packets between sessions and the tunnel interface | `packet_path.cpp` |
-| `StreamRelay` | Connects streams to websites | `stream_relay.cpp` |
-| `Routing`, `AccessRules` | What clients send through the VPN; what they may reach | `policy` |
-| `DnsProxy` | Answers DNS in listed mode | `dns` |
+Commands such as `roommated user add` change a file and then tell the running server to read it again. Everyone stays connected. Changes to the main settings need a restart, and clients then connect again on their own.
 
-`roommated` is also the command that manages the server. A command such as `roommated user add` changes a file under a lock and then tells the running server through a local socket to read it again (`service/control.cpp`). Other clients stay connected. Changes to `server.toml` need a restart.
+The app manages a server with the same commands. It connects over SSH, runs them, and shows the answers. It keeps no copy of the server's state, so it always shows what the server says.
 
-| Folder in `apps/roommated` | What it does |
-|---|---|
-| `config` | Reads and edits the files: `server.toml`, the users, the catalog and its downloaded ranges; the lock for edits |
-| `service` | Parts of the running server: the local socket, the log, each user's traffic, who may sign in and where to |
-| `machine` | Looks at the machine: ports in use, certificates, the website in nginx, Caddy or Let's Encrypt |
-| `commands` | One file for each command. `setup.cpp` makes the files that are missing on a new server, and changes nothing else; `remote.cpp` is what an SSH key limited to `roommated` may run |
+## The app on Apple devices
 
-A folder uses only the ones above it. `main.cpp` starts the server or runs a command.
-
-The network interface is created by the server itself. Firewall rules and address translation come from `packaging/lib/net-setup`, which systemd runs as root before the server starts.
-
-## Inside the client
-
-The client also runs on one thread. `ClientCore` in `src/client/client_core.hpp` connects, signs in, and connects again when the connection is lost. Where it is in this is one value, `Phase`. It owns these parts:
-
-| Part | What it does | Source in `src/client` |
-|---|---|---|
-| `WsClient` | The connection the client signs in over | `connection/ws_client.cpp` |
-| `TransportSwitch`, `QuicPath` | Which connection carries the traffic; the QUIC connection | `connection` |
-| `Keepalive` | Notices that the server is silent | `connection/keepalive.cpp` |
-| `StreamRouting`, `StreamStack` | TCP streams | `streams` |
-| `DnsRelay` | DNS on the device | `dns` |
-| `Device` | The tunnel interface and its network settings | `device.cpp` |
-
-## Managing servers from the app
-
-The app keeps no server state of its own. `src/manager` connects over SSH ([libssh2](https://libssh2.org)), runs `roommated … --json` and reads the answer. The types of these answers are in `src/admin/json.hpp`, which the server uses as well. Each server has its own thread, so a slow one does not hold up the others.
-
-The Swift code sends requests to the manager and receives events, both as JSON (`src/manager/manager.h`). It holds the SSH key and draws the screens.
-
-## The app's tunnel
-
-On macOS and iOS the system runs the tunnel in a separate process, the packet tunnel extension (`RoommateTunnel`). It uses `src/client` through the C interface in `src/platform/apple/tunnel.h`. The app talks to the extension with short messages for status and choices.
-
-## Tests
-
-| Tests | What they cover | Run |
-|---|---|---|
-| `tests/unit` | One part at a time. The parts of `roommated` build only on Linux. | `ctest --test-dir build/debug -LE e2e` |
-| `tests/e2e` | A real server and client in separate Linux network namespaces, with websites and DNS servers of their own. Needs root. | `sudo ctest --test-dir build/debug -L e2e` |
-| `tests/fuzz` | The parsers that read messages from the network. | Build with the `fuzz` preset |
-
-Build the tests with:
-
-```sh
-cmake --preset debug
-cmake --build build/debug -j "$(getconf _NPROCESSORS_ONLN)"
-```
-
-The end-to-end tests show that things work. The unit tests show that wrong things are refused, so a unit test covers one of these:
-
-- **What must fail:** bad input, a wrong key or certificate, a damaged message, a limit that is reached. One correct example stands next to the bad ones, because a check that refuses everything would pass as well.
-- **What can be wrong without an error:** traffic counts, padding sizes, matching a name to a service.
-- **What the end-to-end tests do not run:** the parts for Apple systems and most of the server manager.
-
-A unit test is not needed when an end-to-end test would find the same mistake, or when it only checks the wording of a message.
-
-`tests/data` holds the first messages of real Chrome connections. The client's own messages are compared with them.
-
-## Libraries
-
-They are Git submodules in `third_party`, built with the project; two have a small patch in `third_party/patches`.
-
-| Library | Used for |
-|---|---|
-| BoringSSL (patched), brotli | TLS, and the certificates that Chrome accepts compressed |
-| libuv | Event loop, sockets, timers |
-| nghttp2; ngtcp2 and nghttp3 | HTTP/2; QUIC and HTTP/3 |
-| uWebSockets | The WebSocket listener |
-| lwIP (patched) | The client's end of TCP streams |
-| libssh2 | Managing servers over SSH |
-| toml++, glaze | TOML files; JSON |
-| GoogleTest | Unit tests |
+On macOS and iOS the system runs the tunnel in a process of its own, apart from the app. That process holds the client. So the VPN stays on when the app is closed, and the app only asks it for its state and passes on what the user chooses.

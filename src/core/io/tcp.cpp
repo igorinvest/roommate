@@ -295,4 +295,32 @@ Result<std::unique_ptr<TcpStream>> TcpStream::accept(Loop& loop, TcpListener& li
   return s;
 }
 
+Result<std::unique_ptr<TcpStream>> TcpStream::adopt(Loop& loop, int fd) {
+  std::unique_ptr<TcpStream> s(new TcpStream());
+  auto* st = new State();
+  st->handle.data = st;
+  if (uv_tcp_init(loop.native(), &st->handle) != 0) {
+    delete st;
+    ::close(fd);
+    return fail(Errc::socket);
+  }
+  s->state_ = st;
+  if (uv_tcp_open(&st->handle, fd) != 0) {
+    ::close(fd);
+    return fail(Errc::socket);
+  }
+  uv_tcp_nodelay(&st->handle, 1);
+  return s;
+}
+
+Result<int> TcpListener::accept_socket(Loop& loop) {
+  auto stream = TcpStream::accept(loop, *this);
+  if (!stream) {
+    return fail(stream.error());
+  }
+  // The stream closes its own descriptor when it goes; the connection stays open through this one.
+  const int fd = ::fcntl((*stream)->fd(), F_DUPFD_CLOEXEC, 0);
+  return fd < 0 ? Result<int>(fail(Errc::socket)) : Result<int>(fd);
+}
+
 }

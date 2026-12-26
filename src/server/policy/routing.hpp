@@ -27,6 +27,9 @@ public:
   std::vector<core::capsule::IpRange> routes(const Selection& s) const;
   std::vector<core::Ipv4> dns() const;
 
+  // What the relay serves: any site, or in listed mode the services that are on by default.
+  core::proto::RelaySites relay_sites() const;
+
   // Only in listed mode; otherwise they return nothing or do nothing.
   std::optional<core::proto::RouteCatalog> announcement() const;
   std::optional<core::proto::CatalogReply> catalog(const std::string& version) const;

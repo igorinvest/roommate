@@ -1,7 +1,7 @@
 file(GLOB ROOMMATE_UNIT_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*_test.cpp)
 if(NOT TARGET roommate::server)
   list(REMOVE_ITEM ROOMMATE_UNIT_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/fake_ip_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/quic_token_test.cpp
-       ${CMAKE_CURRENT_SOURCE_DIR}/destination_test.cpp
+       ${CMAKE_CURRENT_SOURCE_DIR}/destination_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/relay_test.cpp
        ${CMAKE_CURRENT_SOURCE_DIR}/catalog_index_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/dns_proxy_test.cpp)
 endif()
 if(NOT TARGET roommated_lib)

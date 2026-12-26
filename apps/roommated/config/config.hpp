@@ -39,6 +39,8 @@ struct DaemonConfig {
   // certificate uploaded with `config import-certificate`. Each is one PEM file with the key.
   std::filesystem::path website_certificate() const { return own_certificate.parent_path() / "website.pem"; }
   std::filesystem::path uploaded_certificate() const { return own_certificate.parent_path() / "uploaded.pem"; }
+  // The relay's key, from which its users' keys are made. The server makes it once.
+  std::filesystem::path relay_key() const { return own_certificate.parent_path() / "relay.key"; }
   bool reality_shaping = true;
   std::filesystem::path users = "/etc/roommate/users.toml";
   // Local socket through which commands tell the running server to apply what they changed;
@@ -109,7 +111,7 @@ struct Website {
 };
 Website website(const DaemonConfig& cfg);
 
-// Whether QUIC runs with the copy of the website's certificate.
+// Whether QUIC or the relay runs with the copy of the website's certificate.
 bool uses_website_certificate(const DaemonConfig& cfg);
 
 }

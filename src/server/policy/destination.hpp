@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -25,6 +26,7 @@ enum class StreamRefusal : std::uint8_t {
   port = 10,
   connect = 11,
   timeout = 12,
+  name = 13,
 };
 
 // The HTTP status the client gets: 403 for any destination rule, so a refusal and a missing service
@@ -61,5 +63,12 @@ bool packet_open(const PortRules& rules, std::span<const core::Ipv4> dns, std::s
 
 // "a.b.c.d:port" with port 1..65535. Names are not accepted: the client sends the address it saw.
 std::optional<core::Endpoint> parse_authority(std::string_view authority) noexcept;
+
+struct NamedDestination {
+  std::string name;  // in lower case, without a dot at the end
+  std::uint16_t port = 0;
+};
+// "name:port", for clients that leave it to the server to look the name up.
+std::optional<NamedDestination> parse_named_authority(std::string_view authority);
 
 }

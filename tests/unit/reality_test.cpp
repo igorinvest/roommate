@@ -229,6 +229,28 @@ TEST(Hello, ParsesBoringSslHelloInPiecesAndAcrossRecords) {
   EXPECT_EQ(q.hello.x25519, p.hello.x25519);
 }
 
+// A hello that offers protocols, with the list as given.
+std::vector<std::uint8_t> hello_with_alpn(std::vector<std::uint8_t> list) {
+  std::vector<std::uint8_t> body(2 + 32, 3);
+  const auto n = static_cast<std::uint8_t>(list.size());
+  body.insert(body.end(), {0, 0, 2, 0x13, 0x01, 1, 0, 0, static_cast<std::uint8_t>(n + 4), 0, 16, 0, n});
+  body.insert(body.end(), list.begin(), list.end());
+  const auto size = static_cast<std::uint8_t>(body.size());
+  std::vector<std::uint8_t> out = {22, 3, 1, 0, static_cast<std::uint8_t>(size + 4), 1, 0, 0, size};
+  out.insert(out.end(), body.begin(), body.end());
+  return out;
+}
+
+TEST(Hello, OfferedProtocols) {
+  const auto good = hello::parse(hello_with_alpn({0, 12, 2, 'h', '2', 8, 'h', 't', 't', 'p', '/', '1', '.', '1'}));
+  ASSERT_EQ(good.status, hello::Status::ok);
+  EXPECT_EQ(good.hello.alpn, (std::vector<std::string>{"h2", "http/1.1"}));
+  for (const auto& bad : std::vector<std::vector<std::uint8_t>>{
+           {0, 4, 2, 'h', '2'}, {0, 3, 3, 'h', '2'}, {0, 1, 0}, {0, 2, 2, 'h', '2'}, {0}}) {
+    EXPECT_EQ(hello::parse(hello_with_alpn(bad)).status, hello::Status::invalid);
+  }
+}
+
 TEST(Reality, FullHandshakeWithHiddenAuth) {
   auto server_key = reality::generate_key();
   reality::CertKey cert_key;

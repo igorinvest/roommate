@@ -22,6 +22,7 @@
 #include "fs.hpp"
 #include "machine/certificate.hpp"
 #include "machine/ports.hpp"
+#include "machine/relay.hpp"
 #include "machine/web_server.hpp"
 
 // `roommated config`: shows and changes the settings in server.toml.
@@ -252,7 +253,31 @@ std::optional<AppError> check_change(const DaemonConfig* before, const DaemonCon
                     "no certificate was sent yet; upload yours first (roommated config import-certificate)"};
   }
   const bool same = before != nullptr && uses_website_certificate(*before) && before->domain == after.domain;
-  return uses_website_certificate(after) && !same ? copy_website_certificate(after) : std::nullopt;
+  if (uses_website_certificate(after) && !same) {
+    if (auto problem = copy_website_certificate(after)) {
+      return problem;
+    }
+  }
+  const bool relay_as_before = before != nullptr && before->server.relay == after.server.relay &&
+                               before->domain == after.domain && before->server.dns == after.server.dns;
+  return after.server.relay && !relay_as_before ? relay_problem(after) : std::nullopt;
+}
+
+// The relay uses the server's HTTPS port. When it is turned on and there is none yet, this writes one down.
+void give_relay_a_port(TomlText& doc, const std::filesystem::path& path) {
+  auto without = doc;
+  without.remove("relay", "enabled");
+  const auto cfg = parse_config(without.text(), path);
+  if (!cfg || (cfg->server.websocket && cfg->server.websocket->tls)) {
+    return;
+  }
+  const auto now = parse_config(doc.text(), path);
+  if (doc.raw("websocket", "address") && now) {
+    return;
+  }
+  if (const auto port = relay_port(*cfg)) {
+    doc.set("websocket", "address", toml_str("0.0.0.0:" + std::to_string(*port)));
+  }
 }
 
 int report_change(const SettingDoc& out, bool as_json) {
@@ -464,6 +489,10 @@ int config_command(const std::filesystem::path& config_path, int argc, char** ar
   if (cmd == "set") {
     out.set = true;
     out.value = typed_value(*key, *doc.raw(key->section, key->name));
+  }
+  if (std::any_of(changes.begin(), changes.end(),
+                  [](const Change& c) { return c.dotted == "relay.enabled" && c.value == "true"; })) {
+    give_relay_a_port(doc, config_path);
   }
   const auto updated = doc.text();
   const auto before = parse_config(*text, config_path);

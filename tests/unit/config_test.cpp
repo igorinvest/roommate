@@ -11,6 +11,7 @@
 #include "core/base/pin.hpp"
 #include "fs.hpp"
 #include "machine/certificate.hpp"
+#include "machine/relay.hpp"
 #include "templates.hpp"
 
 using namespace roommated;
@@ -110,6 +111,59 @@ TEST(ServerConfig, CrossChecksNameTheSetting) {
   EXPECT_EQ(where(base + ws_on + "[routing]\nfake_range = \"10.0.0.0/8\"\n"), "routing.fake_range");
   EXPECT_EQ(where(base + ws_on + "[routing]\ncatalog = \"\"\n"), "routing.catalog");
   EXPECT_EQ(where(base + ws_on + "[routing]\nmode = \"full\"\ncatalog = \"\"\n"), "(ok)");
+}
+
+TEST(ServerConfig, RelayUsesTheServersHttpsPortAndCertificate) {
+  const std::string on = "[relay]\nenabled = true\n";
+  const std::string files = "certificate = \"files\"\ncert = \"/c\"\nkey = \"/k\"\ndomain = \"vpn.test\"\n";
+  // Off unless it is turned on, also when its section is there.
+  auto c = parse_config(base + ws_on + "[relay]\n", "s");
+  ASSERT_TRUE(c) << c.error().text();
+  EXPECT_FALSE(c->server.relay);
+  c = parse_config(base + "[websocket]\naddress = \"0.0.0.0:8443\"\n" + files + on, "s");
+  ASSERT_TRUE(c) << c.error().text();
+  EXPECT_EQ(c->server.relay->listen, c->server.websocket->listen);
+  EXPECT_EQ(c->server.relay->tls, *c->server.websocket->tls);
+  // With WebSocket off its section still says where and with what.
+  c = parse_config(base + reality_on + "[websocket]\nenabled = false\naddress = \"0.0.0.0:8443\"\n" + files + on, "s");
+  ASSERT_TRUE(c) << c.error().text();
+  EXPECT_FALSE(c->server.websocket);
+  EXPECT_EQ(c->server.relay->listen.port, 8443);
+  EXPECT_EQ(c->server.relay->tls.cert_file, "/c");
+  EXPECT_EQ(c->domain, "vpn.test");
+  // Behind a web server: the copy of the website's certificate, on a port of the server's own.
+  c = parse_config(base + ws_on + on, "s");
+  ASSERT_TRUE(c) << c.error().text();
+  EXPECT_TRUE(uses_website_certificate(*c));
+  EXPECT_FALSE(c->server.websocket->tls);
+
+  EXPECT_EQ(where(base + reality_on + on), "websocket.address");
+  EXPECT_EQ(where(base + on), "server");
+  EXPECT_EQ(where(base + ws_on + "certificate = \"web-server\"\ncert = \"/c\"\n" + on), "websocket.key");
+  EXPECT_EQ(where(base + ws_on + "[relay]\nenabled = 1\n"), "relay.enabled");
+}
+
+TEST(ServerConfig, RelayNeedsADomainAndAPublicCertificate) {
+  const auto dir = std::filesystem::temp_directory_path() / ("roommate-relay-" + std::to_string(::getpid()));
+  std::filesystem::create_directories(dir);
+  const auto own = (dir / "certificate.pem").string();
+  const auto with = [&](const std::string& websocket, const std::string& dns = "dns = [\"1.1.1.1\"]\n") {
+    auto c = parse_config(
+        base + dns + "[websocket]\n" + websocket + "[relay]\nenabled = true\n[server]\ncertificate = \"" + own + "\"\n",
+        "s");
+    EXPECT_TRUE(c) << c.error().text();
+    const auto problem = relay_problem(*c);
+    return problem ? (problem->where.empty() ? problem->file : problem->where) : std::string("(none)");
+  };
+  EXPECT_EQ(with("certificate = \"roommate\"\n"), "websocket.domain");
+  EXPECT_EQ(with("certificate = \"roommate\"\ndomain = \"vpn.test\"\n"), "websocket.certificate");
+  EXPECT_EQ(with("certificate = \"roommate\"\ndomain = \"vpn.test\"\n", ""), "tunnel.dns");
+  const auto file = (dir / "self.pem").string();
+  const auto files = "certificate = \"files\"\ncert = \"" + file + "\"\nkey = \"" + file + "\"\n";
+  EXPECT_EQ(with(files + "domain = \"vpn.test\"\n"), file);
+  ASSERT_FALSE(make_own_certificate(file, "vpn.test"));
+  EXPECT_EQ(with(files + "domain = \"vpn.test\"\n"), file);
+  std::filesystem::remove_all(dir);
 }
 
 // `config keys` and the app show a default for each setting: writing it into the file changes nothing.
@@ -215,7 +269,7 @@ TEST(ServerConfig, KeyTableIsComplete) {
     EXPECT_FALSE(k.help.empty()) << k.section << "." << k.name;
   }
   TomlText t(server_template);
-  for (const char* sec : {"tunnel", "reality", "websocket", "quic", "routing", "server", "log"}) {
+  for (const char* sec : {"tunnel", "reality", "websocket", "quic", "relay", "routing", "server", "log"}) {
     for (const auto& k : t.keys(sec)) {
       EXPECT_NE(find_key(std::string(sec) + "." + k), nullptr) << sec << "." << k;
     }

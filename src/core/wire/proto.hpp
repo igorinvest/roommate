@@ -96,6 +96,20 @@ struct CatalogReply {
   std::vector<OfferedService> services;
 };
 
+// What a browser asks the relay for: the sites it may send there. `all`: any site, and there is no list.
+struct RelayService {
+  std::string id;
+  std::string name;
+  std::vector<std::string> domains;
+};
+
+struct RelaySites {
+  bool all = false;
+  std::vector<RelayService> services;
+};
+
+std::string relay_sites_json(const RelaySites& sites);
+
 struct RouteSelect {
   std::vector<std::string> services;
 };

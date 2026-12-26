@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Roommate</title>
+<link rel="stylesheet" href="popup.css">
+<body>
+<header>
+  <img src="icons/on-32.png" alt="" width="24" height="24">
+  <h1>Roommate</h1>
+  <label class="switch" id="power" hidden><input type="checkbox" role="switch" aria-label="Use the server"></label>
+</header>
+
+<form id="add" hidden>
+  <label for="link">Paste the browser link from your server's operator.</label>
+  <textarea id="link" rows="4" spellcheck="false" autocomplete="off" placeholder="roommate://import/…"></textarea>
+  <button class="main">Add server</button>
+</form>
+
+<main hidden>
+  <p id="status" role="status"></p>
+
+  <section id="services" hidden>
+    <h2>Sites through the server</h2>
+    <ul></ul>
+  </section>
+
+  <section id="any" hidden>
+    <h2>Sites through the server</h2>
+    <label class="row"><input type="radio" name="all" value="yes"> All sites</label>
+    <label class="row"><input type="radio" name="all" value="no"> Only these</label>
+    <form id="own" hidden>
+      <textarea rows="4" spellcheck="false" aria-label="Sites, one on each line" placeholder="video.example"></textarea>
+      <button>Save</button>
+    </form>
+    <p class="note" id="calls" hidden>Calls in web pages may not work while all sites are on.</p>
+  </section>
+
+  <p class="note" id="private" hidden>Private windows do not use the server. <button class="text">Change</button></p>
+  <p class="note">Only websites in this browser go through the server, not calls or other programs.</p>
+  <footer><span id="server"></span><button class="text" id="remove">Remove</button></footer>
+</main>
+<p id="error" role="alert" hidden></p>
+<script type="module" src="popup.js"></script>
+</body>
+</html>

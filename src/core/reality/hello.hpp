@@ -16,6 +16,7 @@ struct ClientHello {
   std::vector<std::uint8_t> session_id;
   std::optional<std::array<std::uint8_t, 32>> x25519;
   std::string sni;
+  std::vector<std::string> alpn;
   bool tls13 = false;
 };
 

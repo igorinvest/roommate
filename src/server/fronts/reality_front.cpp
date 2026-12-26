@@ -11,7 +11,6 @@
 #include <vector>
 
 #include <netinet/in.h>
-#include <netinet/tcp.h>
 #include <openssl/bio.h>
 #include <openssl/ssl.h>
 #include <uv.h>
@@ -21,6 +20,7 @@
 #include "core/reality/hello.hpp"
 #include "core/reality/reality.hpp"
 #include "server/fronts/h2_link.hpp"
+#include "server/fronts/listener_options.hpp"
 #include "server/fronts/reality_probe.hpp"
 #include "server/server_core.hpp"
 #include "server/sessions/logins.hpp"
@@ -690,25 +690,7 @@ core::Status RealityFront::listen() {
     return core::fail(core::Errc::socket);
   }
   f.listener = std::move(*bound);
-#ifdef TCP_CONGESTION
-  if (!f.cfg.congestion.empty()) {
-    const int fd = f.listener->fd();
-    if (fd < 0 || ::setsockopt(fd, IPPROTO_TCP, TCP_CONGESTION, f.cfg.congestion.data(),
-                               static_cast<socklen_t>(f.cfg.congestion.size())) != 0) {
-      f.server.log(Level::warn, Event::congestion_unavailable, {});
-    }
-  }
-#endif
-#ifdef TCP_NOTSENT_LOWAT
-  {
-    // Accepted sockets inherit it: unsent bytes wait in the HTTP/2 session, where the tunnel goes first.
-    const int fd = f.listener->fd();
-    const int lowat = core::h2::socket_unsent;
-    if (fd >= 0) {
-      (void)::setsockopt(fd, IPPROTO_TCP, TCP_NOTSENT_LOWAT, &lowat, sizeof lowat);
-    }
-  }
-#endif
+  set_listener_options(f.server, f.listener->fd(), f.cfg.congestion);
   if (!f.listener->listen(512, [&f] { f.on_accept(); })) {
     f.listener.reset();
     return core::fail(core::Errc::socket);

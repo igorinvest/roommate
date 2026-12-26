@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 
+#include "core/base/text.hpp"
 #include "core/wire/packet.hpp"
 
 namespace roommate::server {
@@ -17,6 +18,7 @@ int http_status(StreamRefusal r) noexcept {
     case StreamRefusal::rate:
       return 429;
     case StreamRefusal::connect:
+    case StreamRefusal::name:
       return 502;
     case StreamRefusal::timeout:
       return 504;
@@ -78,6 +80,26 @@ std::optional<core::Endpoint> parse_authority(std::string_view authority) noexce
     return std::nullopt;
   }
   return e;
+}
+
+std::optional<NamedDestination> parse_named_authority(std::string_view authority) {
+  const auto colon = authority.rfind(':');
+  const auto port = colon == std::string_view::npos ? std::nullopt : core::parse_port(authority.substr(colon + 1));
+  if (!port || *port == 0) {
+    return std::nullopt;
+  }
+  auto name = core::ascii_lower(authority.substr(0, colon));
+  if (name.ends_with('.')) {
+    name.pop_back();
+  }
+  // Some sites have a name with "_", which is not allowed in names of computers.
+  auto plain = name;
+  std::ranges::replace(plain, '_', 'x');
+  // Something like 127.1 or 0x7f000001 is an address to some programs. Here it is only a name that nobody has.
+  if (!core::valid_host_name(plain) || core::Ipv4::parse(name)) {
+    return std::nullopt;
+  }
+  return NamedDestination{std::move(name), *port};
 }
 
 }

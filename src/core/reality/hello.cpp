@@ -9,6 +9,7 @@ namespace {
 constexpr std::uint8_t record_handshake = 22;
 constexpr std::uint8_t type_client_hello = 1;
 constexpr std::uint16_t ext_server_name = 0;
+constexpr std::uint16_t ext_alpn = 16;
 constexpr std::uint16_t ext_supported_versions = 43;
 constexpr std::uint16_t ext_key_share = 51;
 constexpr std::uint16_t group_x25519 = 29;
@@ -95,6 +96,23 @@ bool parse_sni(std::span<const std::uint8_t> body, std::string& out) {
   return true;
 }
 
+bool parse_alpn(std::span<const std::uint8_t> body, std::vector<std::string>& out) {
+  Reader r(body);
+  std::span<const std::uint8_t> list;
+  if (!r.vec16(list) || !r.empty()) {
+    return false;
+  }
+  Reader l(list);
+  while (!l.empty()) {
+    std::span<const std::uint8_t> name;
+    if (!l.vec8(name) || name.empty()) {
+      return false;
+    }
+    out.emplace_back(name.begin(), name.end());
+  }
+  return true;
+}
+
 bool parse_versions(std::span<const std::uint8_t> body, bool& tls13) {
   Reader r(body);
   std::span<const std::uint8_t> list;
@@ -165,6 +183,8 @@ bool parse_body(std::span<const std::uint8_t> body, ClientHello& h) {
     bool ok = true;
     if (type == ext_server_name) {
       ok = parse_sni(ext, h.sni);
+    } else if (type == ext_alpn) {
+      ok = parse_alpn(ext, h.alpn);
     } else if (type == ext_supported_versions) {
       ok = parse_versions(ext, h.tls13);
     } else if (type == ext_key_share) {

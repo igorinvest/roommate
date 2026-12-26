@@ -14,16 +14,15 @@
 #include "core/tunnel/tunnel.hpp"
 #include "core/wire/auth.hpp"
 #include "core/wire/proto.hpp"
-#include "server/policy/catalog_index.hpp"
+#include "server/sessions/stream_user.hpp"
 
 namespace roommate::server {
 
 using SendMessage = std::function<void(const core::proto::Message&)>;
 
 // One device of a user. It outlives the device's connection for a while, so that the device can come back.
-struct Session {
+struct Session : StreamUser {
   core::auth::SessionId id{};
-  std::string user_id;
   std::vector<std::uint8_t> secret;
   core::Ipv4 ip;
   std::unique_ptr<core::Tunnel> tunnel;
@@ -41,11 +40,6 @@ struct Session {
   core::quic::Conn* quic = nullptr;
   std::unique_ptr<core::transport::TransportMachine> machine;
   std::unique_ptr<core::Timer> wake;
-
-  Selection selection;
-  // TCP stream payload: from the client to sockets, and from sockets to the client.
-  std::uint64_t stream_up = 0;
-  std::uint64_t stream_down = 0;
 };
 
 }

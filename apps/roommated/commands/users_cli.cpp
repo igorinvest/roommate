@@ -28,6 +28,7 @@
 #include "exit_codes.hpp"
 #include "fs.hpp"
 #include "machine/ports.hpp"
+#include "machine/relay.hpp"
 #include "service/control.hpp"
 
 namespace roommated {
@@ -45,6 +46,7 @@ int usage() {
                "       roommated [-c CONFIG] user add NAME [--server HOST] [--via reality|ws]\n"
                "       roommated [-c CONFIG] user config NAME [--server HOST] [--via reality|ws]\n"
                "       roommated [-c CONFIG] user link NAME [--server HOST] [--via reality|ws]\n"
+               "       roommated [-c CONFIG] user relay NAME\n"
                "       roommated [-c CONFIG] user remove NAME\n"
                "       roommated [-c CONFIG] user enable|disable NAME\n"
                "Each takes --json: one JSON object on stdout, for programs.\n");
@@ -70,6 +72,12 @@ std::string render_users(const std::vector<User>& users) {
     o << "\n";
   }
   return o.str();
+}
+
+// The part of an import link that the browser extension reads. Every value is of letters, digits, '-', '_' and '.'.
+std::string browser_part(const roommate::admin::UserRelayDoc& r) {
+  return "[browser]\nserver = \"" + r.server + "\"\nport = " + std::to_string(r.port) + "\nuser = \"" + r.user +
+         "\"\npassword = \"" + r.password + "\"\nsign_in_host = \"" + r.sign_in_host + "\"\n";
 }
 
 std::expected<std::string, AppError> client_config(const DaemonConfig& cfg, const User& u,
@@ -188,6 +196,7 @@ using roommate::admin::UserDoc;
 using roommate::admin::UserEdit;
 using roommate::admin::UserListDoc;
 using roommate::admin::UserProfileDoc;
+using roommate::admin::UserRelayDoc;
 
 const char* edit_name(UserEdit e) {
   switch (e) {
@@ -329,6 +338,31 @@ int users_command(const std::filesystem::path& config_path, int argc, char** arg
       return exit_ok;
     }
     std::fputs(cmd == "config" ? text->c_str() : (link + "\n").c_str(), stdout);
+    return exit_ok;
+  }
+  if (cmd == "relay") {
+    if (!cfg.server.relay) {
+      return fail("the relay is off; turn it on with: roommated config set relay.enabled true", exit_config);
+    }
+    if (auto problem = prepare_relay(cfg)) {
+      return fail_app(*problem, exit_config);
+    }
+    const auto& r = *cfg.server.relay;
+    UserRelayDoc doc{name,
+                     cfg.domain,
+                     r.listen.port,
+                     it->tokens.front(),
+                     roommate::core::auth::relay_password(it->secret, r.key),
+                     r.sign_in_host,
+                     {}};
+    doc.link = roommate::client::import_link::make(browser_part(doc));
+    if (as_json) {
+      json::print(doc);
+    } else {
+      std::printf("proxy = https://%s:%u\nuser = %s\npassword = %s\nsign_in_host = %s\nlink = %s\n", doc.server.c_str(),
+                  static_cast<unsigned>(doc.port), doc.user.c_str(), doc.password.c_str(), doc.sign_in_host.c_str(),
+                  doc.link.c_str());
+    }
     return exit_ok;
   }
   UserEdit done = UserEdit::removed;

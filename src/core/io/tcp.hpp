@@ -27,6 +27,8 @@ public:
   static Result<std::unique_ptr<TcpStream>> connect(Loop& loop, const Address& to, Done connected,
                                                     PrepareFn prepare = nullptr);
   static Result<std::unique_ptr<TcpStream>> accept(Loop& loop, TcpListener& listener);
+  // Takes over a connected socket; it is closed even when this fails.
+  static Result<std::unique_ptr<TcpStream>> adopt(Loop& loop, int fd);
   ~TcpStream();
   TcpStream(const TcpStream&) = delete;
   TcpStream& operator=(const TcpStream&) = delete;
@@ -59,6 +61,8 @@ public:
   TcpListener& operator=(const TcpListener&) = delete;
 
   Status listen(int backlog, Accept on_connection);
+  // The waiting connection as a socket of the caller's, which nothing has read from yet.
+  Result<int> accept_socket(Loop& loop);
   void close();
   int fd() const noexcept;
 
