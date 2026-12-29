@@ -15,7 +15,7 @@ enum class Way(val key: String, val label: String, val title: String) {
 /** `selected`: on by the server's default. The user's choice is [Config.services]. */
 data class Service(val id: String, val name: String, val selected: Boolean)
 
-/** What the app saves: the profile, what the server last said it offers, and the user's choices. */
+/** What the app saves for a server: the profile, what the server last said it offers, and the user's choices. */
 data class Config(
     /** As imported. */
     val profile: String,
@@ -91,5 +91,52 @@ data class Choices(val config: Config, val summary: Summary) {
                 "This server carries only the services in its list. Other sites would not open. Use Chosen services."
             else -> null
         }
+    }
+}
+
+/** A server the user added. `takesOver`: it may carry the sites of one that is down, when it has them too. */
+data class Server(val id: String, val choices: Choices, val on: Boolean = true, val takesOver: Boolean = true) {
+    val name get() = choices.summary.let { if (it.port == 443) it.server else "${it.server}:${it.port}" }
+    /** Which sites it has. Until then they do not go to it. */
+    val known get() = choices.config.catalog != null || choices.summary.offers?.everything == true
+}
+
+/** The servers in their order: the first one that has a site gets it. Never empty, and one is always on. */
+data class Servers(val all: List<Server>, val selectedId: String = all.first().id) {
+    /** The one the settings are about. */
+    val selected get() = all.firstOrNull { it.id == selectedId } ?: all.first()
+    val using get() = all.filter { it.on }
+    val several get() = using.size > 1
+
+    fun with(id: String, change: (Server) -> Server) = copy(all = all.map { if (it.id == id) change(it) else it })
+
+    /** One place up or down, or null at the end. */
+    fun moved(id: String, by: Int): Servers? {
+        val from = all.indexOfFirst { it.id == id }
+        val to = from + by
+        if (from < 0 || to !in all.indices) return null
+        return copy(all = all.toMutableList().apply { add(to, removeAt(from)) })
+    }
+
+    /** Null for the last one, which stays on, and for one too many. */
+    fun switched(id: String, on: Boolean): Servers? =
+        if (if (on) using.size >= MOST_ON else using.none { it.id != id }) null else with(id) { it.copy(on = on) }
+
+    /** Null without any left. */
+    fun without(id: String): Servers? {
+        val left = all.filter { it.id != id }
+        if (left.isEmpty()) return null
+        return Servers(if (left.any { it.on }) left else listOf(left[0].copy(on = true)) + left.drop(1))
+    }
+
+    /** With a new profile: in place of the one for the same server, or as the last one. `new.id` is for the latter. */
+    fun adding(new: Server, isSame: (Server) -> Boolean): Servers {
+        val old = all.firstOrNull(isSame)
+        return if (old != null) with(old.id) { it.copy(choices = new.choices) }.copy(selectedId = old.id)
+        else Servers(all + new.copy(on = using.size < MOST_ON), new.id)
+    }
+
+    companion object {
+        const val MOST_ON = 5
     }
 }

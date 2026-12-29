@@ -7,6 +7,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -40,6 +41,15 @@ public:
   // The carrier for new flows (null: new flows take the packet path). Flows keep the carrier they
   // were opened on, so a switch resets nothing.
   void set_carrier(core::StreamCarrier* carrier) { carrier_ = carrier; }
+  // Where one new flow goes: over which connection, and to which address on its server.
+  struct Way {
+    core::StreamCarrier* carrier = nullptr;
+    core::Destination to;
+  };
+  struct Key;
+  // Asked for every new flow instead of the one carrier; nothing: the flow takes the packet path.
+  using Choose = std::function<std::optional<Way>(const Key&)>;
+  void set_choice(Choose choose) { choose_ = std::move(choose); }
   // The carrier's connection is gone: its flows end (the app gets a RST). Call before destroying it.
   void remove_carrier(core::StreamCarrier* carrier);
   // A packet read from the TUN, IPv4 or IPv6. Returns false when the packet takes the packet path: not TCP, a new
@@ -96,6 +106,7 @@ private:
 
   Output out_;
   core::StreamCarrier* carrier_ = nullptr;
+  Choose choose_;
   std::unique_ptr<netif> netif_;
   tcp_pcb* listener_ = nullptr;
   core::Timer timer_;

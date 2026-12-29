@@ -25,7 +25,7 @@ enum class ClientState : std::uint8_t { connecting = 1, connected = 2, reconnect
 
 struct StatusInfo {
   ClientState state = ClientState::connecting;
-  core::Ipv4 address;
+  core::Ipv4 address{};
   core::transport::Use transport = core::transport::Use::ws;
   core::Errc error = core::Errc::ok;
   // While reconnecting: why the last attempt failed, and how many have failed in a row.

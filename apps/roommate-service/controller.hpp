@@ -5,9 +5,10 @@
 #include <expected>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
-#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/io/loop.hpp"
@@ -42,7 +43,10 @@ private:
 
   Done connect();
   Done import_profile(const std::string& text);
-  Done remove_profile();
+  Done remove_profile(const std::string& id);
+  Done choose(const std::string& id);
+  Done use(const std::string& id, bool on);
+  Done arrange(const Request& r);
   Done ask(bool again);
   Done change(const Request& r);
   Done select(const std::vector<std::string>& ids, bool on);
@@ -54,20 +58,28 @@ private:
   void start_again_later();
   void ask_ended(core::Errc why);
   // Keeps what the server said it offers.
-  void learn_ways(const std::string& ways);
-  void learn_catalog(const core::proto::CatalogReply& c);
-  // Whether what a run says is about the profile that is saved now.
-  bool current(const std::string& profile) const { return saved_ && saved_->profile == profile; }
+  void learn_ways(SavedServer& s, const std::string& ways);
+  void learn_catalog(SavedServer& s, const core::proto::CatalogReply& c);
 
-  bool save();
+  SavedServer* find(const std::string& id);
+  // The same, when it still has this profile: what a run says may be about an earlier one.
+  SavedServer* find(const std::string& id, const std::string& profile);
+  // The one the settings are about, or null without any.
+  const SavedServer* chosen() const;
+  SavedServer* chosen() { return const_cast<SavedServer*>(std::as_const(*this).chosen()); }
+  const client::Profile& profile(const SavedServer& s) const { return profiles_.at(s.id); }
+  std::vector<TunnelRun::Server> in_use() const;
+  // Saves what `change` makes of the saved ones. False, and no change, when that does not work.
+  bool changed(const std::function<void(Saved&)>& change);
   void forget_session();
   void apply_saved();
-  std::vector<std::string> chosen_services() const;
+  std::vector<std::string> chosen_services(const SavedServer& s) const;
   void add_log(log::Level level, const std::string& line);
   void check_sleep();
 
   State make_state() const;
-  void describe_profile(State& s) const;
+  void describe_profile(State& s, const SavedServer& saved) const;
+  ServerState describe_server(const SavedServer& s) const;
   const char* phase() const;
   void publish();
 
@@ -76,9 +88,10 @@ private:
   std::filesystem::path network_state_;
   Listener listener_;
 
-  std::optional<SavedProfile> saved_;
-  // The saved profile with the user's choices in it.
-  std::optional<client::Profile> profile_;
+  Saved saved_;
+  // Of each server, with the user's choices in it.
+  std::map<std::string, client::Profile> profiles_;
+  std::string chosen_;
 
   // The user wants the VPN on. It may still be off: the last run is ending, or there is no network yet.
   bool wanted_ = false;
@@ -88,16 +101,19 @@ private:
   bool tried_ = false;
   bool was_connected_ = false;
   client::StatusInfo status_;
+  std::map<std::string, client::StatusInfo> server_status_;
   core::Timer again_;
   unsigned failed_starts_ = 0;
   std::string ended_;
   bool ended_login_ = false;
 
   std::unique_ptr<TunnelRun> asking_;
+  std::string asked_;
   std::string asked_profile_;
   std::string ask_problem_;
   std::string ask_error_;
-  std::optional<std::chrono::steady_clock::time_point> asked_at_;
+  // When each server last answered.
+  std::map<std::string, std::chrono::steady_clock::time_point> asked_at_;
 
   core::Timer sleep_check_;
   std::chrono::nanoseconds slept_{};

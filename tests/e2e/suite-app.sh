@@ -122,6 +122,28 @@ server_restart_survived() {
 }
 check app.server_restart_survived server_restart_survived
 
+# --- A second server, which nobody answers for
+id_of() { state servers | jq -r ".[$1].id"; }
+about() { jq -cn --arg s "$(id_of "$2")" --arg r "$1" "{id: 1, request: \$r, server: \$s} + ${3:-{\}}"; }
+sed '/^port = /d; s/^server = .*/&\nport = 9/' "$STATE_DIR/app.toml" >"$STATE_DIR/app2.toml"
+servers_are() { [[ $(state servers | jq -c "[.[] | .$1]") == "$2" ]]; }
+check app.add_second_server accepted "$(import_request "$STATE_DIR/app2.toml")"
+check app.two_servers servers_are on '[true,true]'
+check app.connected_to_the_first wait_for 150 state_is phase connected
+check app.first_server_loads wait_for 25 reaches $INTERNET_IP
+check app.second_server_is_lost wait_for 150 servers_are lost '[false,true]'
+check app.no_problem_while_one_works state_is problem ""
+check app.move_it_up accepted "$(about arrange 1 '{by: -1}')"
+check app.moved servers_are lost '[true,false]'
+check app.loads_after_moving wait_for 25 reaches $INTERNET_IP2
+check app.turn_off_the_working_one accepted "$(about use 1 '{on: false}')"
+check app.last_server_stays_on refused "$(about use 0 '{on: false}')"
+check app.turn_it_on_again accepted "$(about use 1 '{on: true}')"
+check app.remove_the_lost_one accepted "$(about remove_profile 0)"
+check app.one_server_again servers_are on '[true]'
+check app.connected_to_it wait_for 150 state_is phase connected
+check app.it_loads wait_for 25 reaches $INTERNET_IP
+
 # --- After a crash, and with the computer
 check app.start_with_computer accepted '{"id":1,"request":"set","start_with_computer":true}'
 check app.killed stop_service KILL
@@ -156,7 +178,7 @@ access_removed() {
   wait_for 100 state_is ended_login true && state_is phase disconnected && wait_for 50 network_as_before
 }
 check app.removed_user_is_told access_removed
-check app.remove_profile accepted '{"id":1,"request":"remove_profile"}'
+check app.remove_profile accepted "$(about remove_profile 0)"
 check app.profile_gone bash -c "[[ ! -e '$SERVICE_DATA/profile.json' ]]"
 secret_never_said() { [[ -s $SAID ]] && ! grep -qF -e "$SECRET" -e "$TOKEN" "$SAID" "$STATE_DIR/service.log"; }
 check app.secret_never_said secret_never_said

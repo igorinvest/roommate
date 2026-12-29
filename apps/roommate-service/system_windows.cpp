@@ -19,13 +19,13 @@ NetworkLock::NetworkLock(const std::filesystem::path&) : held_(true) {}
 
 NetworkLock::~NetworkLock() = default;
 
-client::Platform tunnel_platform(const std::filesystem::path&, bool only_ask) {
-  client::Platform out;
-  out.flow = std::make_shared<platform::win::TunnelAdapter>();
-  out.network = std::make_shared<platform::win::ClientNetwork>();
-  out.watch = std::make_shared<platform::win::ClientNetWatch>();
-  if (!only_ask) {
-    out.protect = std::make_shared<platform::win::ClientProtect>();
+NetworkParts network_parts(const std::filesystem::path&, std::size_t servers) {
+  NetworkParts out;
+  out.platform.flow = std::make_shared<platform::win::TunnelAdapter>();
+  out.platform.network = std::make_shared<platform::win::ClientNetwork>();
+  out.platform.watch = std::make_shared<platform::win::ClientNetWatch>();
+  for (std::size_t i = 0; i < servers; ++i) {
+    out.protect.push_back(std::make_shared<platform::win::ClientProtect>());
   }
   return out;
 }

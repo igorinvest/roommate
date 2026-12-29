@@ -254,7 +254,8 @@ bool StreamStack::input(std::span<const std::uint8_t> packet) {
     check(f);
   }
 
-  if (carrier_ == nullptr) {
+  const auto way = choose_ ? choose_(key) : std::optional(Way{carrier_, core::Destination{key.dst, key.dport}});
+  if (!way || way->carrier == nullptr) {
     return false;
   }
   auto f = std::make_unique<Flow>();
@@ -266,14 +267,14 @@ bool StreamStack::input(std::span<const std::uint8_t> packet) {
     return true;
   }
   f->syn.assign(packet.begin(), packet.end());
-  auto id = carrier_->open(core::Destination{key.dst, key.dport}.str());
+  auto id = way->carrier->open(way->to.str());
   if (!id) {
     ++refused_;
     refuse_syn(*f);
     return true;
   }
   ++opened_;
-  f->carrier = carrier_;
+  f->carrier = way->carrier;
   f->id = *id;
   ids_[{f->carrier, f->id}] = f.get();
   flows_[key] = std::move(f);

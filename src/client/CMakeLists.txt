@@ -21,6 +21,10 @@ add_library(roommate_client
   dns/dns_intercept.cpp
   streams/stream_stack.cpp
   streams/lwip_callbacks.cpp
+  servers/name_switch.cpp
+  servers/order.cpp
+  servers/several_servers.cpp
+  servers/stand_ins.cpp
 )
 add_library(roommate::client ALIAS roommate_client)
 target_include_directories(roommate_client PUBLIC ${PROJECT_SOURCE_DIR}/src)

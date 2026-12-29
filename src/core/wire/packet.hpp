@@ -38,6 +38,19 @@ std::optional<std::uint16_t> dst_port_v4(std::span<const std::uint8_t> pkt) noex
 bool set_src_v4(std::span<std::uint8_t> pkt, Ipv4 addr) noexcept;
 bool set_dst_v4(std::span<std::uint8_t> pkt, Ipv4 addr) noexcept;
 
+// The start of the packet that an ICMP error is about; empty when pkt is no such error. After a change in it, the error
+// needs renew_icmp_v4.
+std::span<std::uint8_t> quoted_v4(std::span<std::uint8_t> pkt) noexcept;
+void renew_icmp_v4(std::span<std::uint8_t> pkt) noexcept;
+
+// The kind of packet and its ports; the ports are 0 where it has none, as in the later fragments of a packet.
+struct Ports4 {
+  std::uint8_t protocol = 0;
+  std::uint16_t src = 0;
+  std::uint16_t dst = 0;
+};
+std::optional<Ports4> ports_v4(std::span<const std::uint8_t> pkt) noexcept;
+
 struct Udp4 {
   Ipv4 src;
   Ipv4 dst;

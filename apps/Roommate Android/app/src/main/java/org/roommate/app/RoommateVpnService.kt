@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 
@@ -43,14 +44,30 @@ data class Ended(val text: String, val login: Boolean = false)
 
 data class VpnState(
     val phase: Phase = Phase.DISCONNECTED,
+    /** Of all servers together; with several, it does not say why one is lost. */
     val status: Status = Status(),
+    val servers: Map<String, Status> = emptyMap(),
     val log: List<String> = emptyList(),
     val ended: Ended? = null,
 ) {
     /** Why Roommate does not connect. A first failure is not shown: the next attempt often works. */
-    val problem get() = status.problem.takeIf {
-        (phase == Phase.CONNECTING || phase == Phase.RECONNECTING) && it.isNotEmpty() && status.attempt >= 2
+    val problem: String? get() {
+        if (phase != Phase.CONNECTING && phase != Phase.RECONNECTING) return null
+        if (servers.size > 1) return "None of your servers can be reached.".takeIf { servers.values.all { it.lost } }
+        return status.problem.takeIf { it.isNotEmpty() && status.attempt >= 2 }
     }
+    /** How many of the servers that should be there are not. */
+    val missing get() = servers.values.count { it.lost }
+}
+
+private val Status.lost get() = (state == "reconnecting" && attempt >= 2) || error.isNotEmpty()
+
+/** The state of one server in a few words. */
+val Status.words get() = when (state) {
+    "connected" -> "Connected"
+    "connecting" -> "Connecting…"
+    "reconnecting" -> problem.ifEmpty { "Reconnecting…" }
+    else -> error.ifEmpty { "Not needed now: a server above carries everything" }
 }
 
 /**
@@ -137,10 +154,10 @@ class RoommateVpnService : VpnService() {
 
     private fun work() {
         while (true) {
-            val config = Store.choices.value?.config
+            val servers = Store.servers.value
             val next = try {
-                if (config == null) throw IllegalArgumentException("No profile. Add one in the Roommate app.")
-                Tunnel(config, listener = Client(config))
+                if (servers == null) throw IllegalArgumentException("No profile. Add one in the Roommate app.")
+                Tunnel.of(servers.all, File(noBackupFilesDir, "lists").path, Client(servers))
             } catch (e: IllegalArgumentException) {
                 synchronized(lock) {
                     wanted = false
@@ -150,7 +167,7 @@ class RoommateVpnService : VpnService() {
             }
             synchronized(lock) { tunnel = next }
             // Turned off or changed in between: the client stops as soon as it runs.
-            if (!synchronized(lock) { wanted } || Store.choices.value?.config?.let { restarts(config, it) } == true) next.stop()
+            if (!synchronized(lock) { wanted } || Store.servers.value?.let { restarts(servers, it) } == true) next.stop()
             val code = next.run()
             val again = synchronized(lock) {
                 tunnel = null
@@ -161,7 +178,7 @@ class RoommateVpnService : VpnService() {
                 wanted
             }
             if (!again) break
-            state.update { it.copy(phase = Phase.CONNECTING, status = Status()) }
+            state.update { it.copy(phase = Phase.CONNECTING, status = Status(), servers = emptyMap()) }
         }
         held?.close()
         held = null
@@ -200,10 +217,11 @@ class RoommateVpnService : VpnService() {
 
     // ---- The client
 
-    private inner class Client(private val config: Config) : Tunnel.Listener {
+    private inner class Client(private val servers: Servers) : Tunnel.Listener {
         override fun applyNetwork(settings: JSONObject): Int {
             val made = try {
-                interfaceFor(settings, config)
+                // With several servers the sites decide, for all apps alike.
+                interfaceFor(settings, if (servers.several) null else servers.using.single().choices.config)
             } catch (e: Exception) {
                 // What the server sent, or what Android refuses: the client then says that it does not work.
                 log(3, "Android did not make the VPN interface: $e")
@@ -230,9 +248,13 @@ class RoommateVpnService : VpnService() {
             main.post { if (synchronized(lock) { worker != null }) show() }
         }
 
-        override fun offer(new: Offer) {
+        override fun serverStatus(server: String, status: Status) =
+            state.update { it.copy(servers = it.servers + (server to status)) }
+
+        override fun offer(server: String, new: Offer) {
+            val profile = servers.all.firstOrNull { it.id == server }?.choices?.config?.profile ?: return
             try {
-                Store.learn(new, config.profile)
+                Store.learn(server, new, profile)
             } catch (e: CoreException) {
                 log(2, e.message.orEmpty())
             }
@@ -246,7 +268,7 @@ class RoommateVpnService : VpnService() {
         }
     }
 
-    private fun interfaceFor(settings: JSONObject, config: Config): ParcelFileDescriptor? {
+    private fun interfaceFor(settings: JSONObject, config: Config?): ParcelFileDescriptor? {
         val b = Builder().setSession(getString(R.string.app_name)).setMtu(settings.getInt("mtu"))
             .setConfigureIntent(openApp()).setMetered(false)
         b.addAddress(settings.getString("address"), settings.getInt("prefix"))
@@ -264,7 +286,7 @@ class RoommateVpnService : VpnService() {
             b.allowFamily(OsConstants.AF_INET6)
         }
 
-        if (config.routing == Routing.APPS) {
+        if (config?.routing == Routing.APPS) {
             var any = false
             for (app in config.apps) {
                 try {
@@ -352,8 +374,13 @@ class RoommateVpnService : VpnService() {
         fun dismissEnded() = state.update { it.copy(ended = null) }
 
         /** Uses the services that are chosen now, without connecting again. */
-        fun select(services: Collection<String>) {
-            running?.let { me -> synchronized(me.lock) { me.tunnel }?.select(services) }
+        fun select(server: String, services: Collection<String>) {
+            running?.let { me -> synchronized(me.lock) { me.tunnel }?.select(server, services) }
+        }
+
+        /** Uses the servers in this order, without connecting again. */
+        fun arrange(using: List<Server>) {
+            running?.let { me -> synchronized(me.lock) { me.tunnel }?.arrange(using) }
         }
 
         /** Connects again with the settings as they are now, if the VPN is on. */
@@ -362,9 +389,12 @@ class RoommateVpnService : VpnService() {
         }
 
         /** Whether going from one configuration to the other needs a new connection. */
-        private fun restarts(from: Config, to: Config) =
-            from.copy(ways = null, catalog = null, services = null, way = null) !=
-                to.copy(ways = null, catalog = null, services = null, way = null)
+        private fun restarts(from: Servers, to: Servers): Boolean {
+            fun Servers.key() = using.map { s ->
+                Triple(s.id, s.takesOver, s.choices.config.copy(ways = null, catalog = null, services = null, way = null))
+            }
+            return from.key() != to.key()
+        }
     }
 }
 

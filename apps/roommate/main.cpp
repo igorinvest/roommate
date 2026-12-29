@@ -8,6 +8,7 @@
 #include <fstream>
 #include <mutex>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <thread>
 
@@ -23,6 +24,7 @@
 #include "client/client.hpp"
 #include "client/profile/import_link.hpp"
 #include "client/profile/profile.hpp"
+#include "client/servers/several_servers.hpp"
 #include "core/base/base64.hpp"
 #include "core/transport/transport.hpp"
 #include "exit_codes.hpp"
@@ -133,7 +135,8 @@ void log_sink(Level level, Event e, std::span<const roommate::log::LogField> fie
 
 int usage() {
   std::fprintf(stderr,
-               "usage: roommate up [-c CONFIG] [--via reality|websocket] [-v]\n       roommate services [-c CONFIG]\n  "
+               "usage: roommate up [-c CONFIG]... [--order FILE] [--via reality|websocket] [-v]\n"
+               "       roommate services [-c CONFIG]\n  "
                "     roommate cleanup [-c CONFIG]\n"
                "       roommate import LINK [-c CONFIG] [--force]\n");
   return exit_usage;
@@ -308,6 +311,171 @@ bool parse_routes(const std::string& list, std::vector<roommate::core::capsule::
 
 }
 
+namespace {
+
+// Keeps what the server told in a file next to the configuration, with the owner of that.
+void keep(const std::filesystem::path& config, const std::filesystem::path& file, const std::string& text) {
+  struct stat st{};
+  if (roommate::app::read_file(file) != text &&
+      (::stat(config.c_str(), &st) != 0 || !roommate::app::write_file_atomic(file, text, 0600, st.st_uid, st.st_gid))) {
+    line("warning: cannot write " + file.string());
+  }
+}
+
+std::filesystem::path list_path(std::filesystem::path config) { return config.replace_extension(".list.json"); }
+
+std::shared_ptr<roommate::core::TrafficShaping> shaping_for(const Config& cfg) {
+  return cfg.shaping && cfg.settings.reality
+             ? roommate::core::make_shaping_reality(roommate::core::shaping_params(cfg.settings.reality->public_key))
+             : nullptr;
+}
+
+int exit_code(const roommate::core::Status& ended) {
+  if (ended) {
+    return exit_ok;
+  }
+  switch (ended.error()) {
+    case roommate::core::Errc::auth_failed:
+      return exit_auth;
+    case roommate::core::Errc::gave_up:
+      return exit_gave_up;
+    default:
+      return exit_runtime;
+  }
+}
+
+sigset_t block_signals() {
+  sigset_t sigs;
+  sigemptyset(&sigs);
+  for (const int sig : {SIGINT, SIGTERM, SIGUSR1, SIGHUP, SIGCONT}) {
+    sigaddset(&sigs, sig);
+  }
+  pthread_sigmask(SIG_BLOCK, &sigs, nullptr);
+  std::signal(SIGPIPE, SIG_IGN);
+  return sigs;
+}
+
+// The numbers of the servers, 0 for the first -c, the first one to use first. One with a "-" behind it does not take
+// over from others.
+void arrange(roommate::client::SeveralServers& servers, const std::filesystem::path& order, std::size_t count) {
+  std::istringstream in(roommate::app::read_file(order).value_or(""));
+  std::vector<std::size_t> sequence;
+  std::vector<bool> takes_over(count, true);
+  for (std::string word; in >> word;) {
+    const auto server = static_cast<std::size_t>(word[0] - '0');
+    sequence.push_back(server);
+    if (server < count && word.ends_with('-')) {
+      takes_over[server] = false;
+    }
+  }
+  servers.arrange(std::move(sequence), std::move(takes_over));
+}
+
+int up_several(const std::vector<std::filesystem::path>& paths, const std::filesystem::path& order) {
+  namespace client = roommate::client;
+  namespace proto = roommate::core::proto;
+  std::vector<Config> configs;
+  for (const auto& path : paths) {
+    auto cfg = load(path);
+    if (!cfg) {
+      line("error: " + cfg.error().text());
+      return exit_config;
+    }
+    configs.push_back(std::move(*cfg));
+  }
+  const auto& own = configs.front();
+  std::error_code ec;
+  std::filesystem::create_directories(own.state.parent_path(), ec);
+  const int lock = ::open((own.state.string() + ".lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+  if (lock < 0 || ::flock(lock, LOCK_EX | LOCK_NB) != 0) {
+    line("error: another roommate client is running with " + own.state.string());
+    return exit_runtime;
+  }
+  if (std::filesystem::exists(own.state)) {
+    cleanup(own.state);
+  }
+  const auto sigs = block_signals();
+  auto state = std::make_shared<roommate::platform::StateFile>(own.state);
+  client::Platform platform;
+  platform.packets = make_packets(own.interface);
+  platform.network = make_network(state);
+  platform.watch = std::make_shared<plat::ClientNetWatch>();
+  std::vector<client::ServerSetup> servers;
+  for (std::size_t i = 0; i < configs.size(); ++i) {
+    client::ServerSetup s;
+    s.settings = configs[i].settings;
+    s.shaping = shaping_for(configs[i]);
+    s.protect = std::make_shared<plat::ClientProtect>(state);
+    s.everything = configs[i].profile.offers && configs[i].profile.offers->everything;
+    if (const auto text = roommate::app::read_file(list_path(paths[i]))) {
+      if (const auto told = proto::decode(*text); told && std::holds_alternative<proto::CatalogReply>(*told)) {
+        s.list = std::get<proto::CatalogReply>(*told);
+      }
+    }
+    servers.push_back(std::move(s));
+  }
+  client::SeveralCallbacks cb;
+  cb.on_status = [](const client::StatusInfo& s) {
+    static constexpr const char* words[] = {"", "connecting", "connected", "reconnecting", "stopped"};
+    line(std::string("all: ") + words[static_cast<int>(s.state)]);
+  };
+  cb.on_server = [](std::size_t i, const client::StatusInfo& s) {
+    static constexpr const char* words[] = {"", "connecting", "connected", "reconnecting", "stopped"};
+    line("server " + std::to_string(i) + ": " + words[static_cast<int>(s.state)] + ' ' + std::to_string(s.attempt));
+  };
+  cb.on_list = [&](std::size_t i, const proto::CatalogReply& list) {
+    keep(paths[i], list_path(paths[i]), proto::encode(list));
+    line("server " + std::to_string(i) + ": list");
+  };
+  cb.on_ways = [&](std::size_t i, const proto::Ways& told) {
+    if (const auto text = client::learned_ways(told, configs[i].profile)) {
+      keep(paths[i], ways_path(paths[i]), *text);
+    }
+  };
+  cb.log = [](std::size_t, Level level, Event e, std::span<const roommate::log::LogField> fields) {
+    log_sink(level, e, fields);
+  };
+  auto made = client::SeveralServers::create(std::move(servers), platform, std::move(cb));
+  if (!made) {
+    line(std::string("error: ") + roommate::app::errc_text(made.error()));
+    return exit_config;
+  }
+  auto& all = **made;
+  if (!order.empty()) {
+    arrange(all, order, configs.size());
+  }
+  std::thread signals([&] {
+    for (;;) {
+      int sig = 0;
+      sigwait(&sigs, &sig);
+      if (sig == SIGCONT) {
+        all.woke();
+      } else if (sig == SIGHUP) {
+        for (std::size_t i = 0; i < paths.size(); ++i) {
+          if (auto fresh = load(paths[i])) {
+            all.select(i, fresh->settings.services);
+          }
+        }
+        if (!order.empty()) {
+          arrange(all, order, paths.size());
+        }
+      } else {
+        if (sig != SIGUSR1) {
+          all.stop();
+        }
+        return;
+      }
+    }
+  });
+  const auto ended = all.run();
+  pthread_kill(signals.native_handle(), SIGUSR1);
+  signals.join();
+  cleanup(own.state);
+  return exit_code(ended);
+}
+
+}
+
 int import_profile(const std::string& link, const std::filesystem::path& path, bool force) {
   auto text = roommate::client::import_link::parse(link);
   if (!text) {
@@ -368,10 +536,15 @@ int main(int argc, char** argv) {
     }
     return import_profile(link, config_path, force);
   }
+  std::vector<std::filesystem::path> configs;
+  std::filesystem::path order;
   for (int i = 2; i < argc; ++i) {
     const std::string a = argv[i];
     if ((a == "-c" || a == "--config") && i + 1 < argc) {
       config_path = argv[++i];
+      configs.push_back(config_path);
+    } else if (a == "--order" && i + 1 < argc && cmd == "up") {
+      order = argv[++i];
     } else if (a == "-v") {
       verbose = true;
     } else if (a == "--test-routes" && i + 1 < argc) {
@@ -384,6 +557,9 @@ int main(int argc, char** argv) {
     } else {
       return usage();
     }
+  }
+  if (configs.size() > 1) {
+    return cmd == "up" && test_routes.empty() && !via ? up_several(configs, order) : usage();
   }
   auto loaded = load(config_path, via);
   if (!loaded) {
@@ -420,16 +596,7 @@ int main(int argc, char** argv) {
     (void)cleanup(cfg.state);
   }
 
-  sigset_t sigs;
-  sigemptyset(&sigs);
-  sigaddset(&sigs, SIGINT);
-  sigaddset(&sigs, SIGTERM);
-  sigaddset(&sigs, SIGUSR1);
-  sigaddset(&sigs, SIGHUP);
-  sigaddset(&sigs, SIGCONT);
-  pthread_sigmask(SIG_BLOCK, &sigs, nullptr);
-  std::signal(SIGPIPE, SIG_IGN);
-
+  const auto sigs = block_signals();
   auto state = std::make_shared<roommate::platform::StateFile>(cfg.state);
   roommate::client::Platform platform;
   if (const char* v = std::getenv("ROOMMATE_TEST_PACKET_FLOW"); v != nullptr && std::string_view(v) == "1") {
@@ -446,15 +613,8 @@ int main(int argc, char** argv) {
   roommate::client::ClientCallbacks cb;
   cb.log = log_sink;
   cb.on_ways = [&](const roommate::core::proto::Ways& told) {
-    const auto text = roommate::client::learned_ways(told, cfg.profile);
-    const auto file = ways_path(config_path);
-    if (!text || roommate::app::read_file(file) == *text) {
-      return;
-    }
-    struct stat st{};
-    if (::stat(config_path.c_str(), &st) != 0 ||
-        !roommate::app::write_file_atomic(file, *text, 0600, st.st_uid, st.st_gid)) {
-      line("warning: cannot write " + file.string());
+    if (const auto text = roommate::client::learned_ways(told, cfg.profile)) {
+      keep(config_path, ways_path(config_path), *text);
     }
   };
   bool listed_any = false;
@@ -468,11 +628,7 @@ int main(int argc, char** argv) {
     }
     std::fflush(stdout);
   };
-  std::shared_ptr<roommate::core::TrafficShaping> shaping;
-  if (cfg.shaping && cfg.settings.reality) {
-    shaping = roommate::core::make_shaping_reality(roommate::core::shaping_params(cfg.settings.reality->public_key));
-  }
-  auto client = roommate::client::Client::create(cfg.settings, platform, cb, shaping);
+  auto client = roommate::client::Client::create(cfg.settings, platform, cb, shaping_for(cfg));
   if (!client) {
     line(std::string("error: ") + roommate::app::errc_text(client.error()));
     return exit_config;
@@ -505,19 +661,9 @@ int main(int argc, char** argv) {
   if (!list_services) {
     (void)cleanup(cfg.state);
   }
-  if (r) {
-    if (list_services && !listed_any) {
-      line("error: the server has no catalog");
-      return exit_runtime;
-    }
-    return exit_ok;
+  if (r && list_services && !listed_any) {
+    line("error: the server has no catalog");
+    return exit_runtime;
   }
-  switch (r.error()) {
-    case roommate::core::Errc::auth_failed:
-      return exit_auth;
-    case roommate::core::Errc::gave_up:
-      return exit_gave_up;
-    default:
-      return exit_runtime;
-  }
+  return exit_code(r);
 }

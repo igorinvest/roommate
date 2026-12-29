@@ -54,11 +54,11 @@ object Core {
     fun ask(config: Config): Offer {
         var offer = Offer()
         var problem = ""
-        val tunnel = Tunnel(config, askSeconds = 15, listener = object : Tunnel.Listener {
+        val tunnel = Tunnel.asking(config, seconds = 15, listener = object : Tunnel.Listener {
             override fun status(status: Status) {
                 if (status.problem.isNotEmpty()) problem = status.problem
             }
-            override fun offer(new: Offer) {
+            override fun offer(server: String, new: Offer) {
                 offer = Offer(new.ways ?: offer.ways, new.catalog ?: offer.catalog)
             }
         })
@@ -82,12 +82,15 @@ object Core {
 internal fun JSONArray.strings() = (0 until length()).map { getString(it) }
 
 /** One run of the client. */
-class Tunnel(config: Config, askSeconds: Int = 0, private val listener: Listener) {
+class Tunnel private constructor(private val listener: Listener, create: (Native.Listener) -> Long) {
     /** Called on the thread that is in [run]. */
     interface Listener {
         fun applyNetwork(settings: JSONObject): Int = -1
+        /** Of all servers together. */
         fun status(status: Status) {}
-        fun offer(new: Offer) {}
+        fun serverStatus(server: String, status: Status) {}
+        /** `server` is empty for the one that is asked. */
+        fun offer(server: String, new: Offer) {}
         fun log(level: Int, line: String) {}
         fun systemDns(): IntArray = NetworkWatch.dns
     }
@@ -96,21 +99,7 @@ class Tunnel(config: Config, askSeconds: Int = 0, private val listener: Listener
     /** [stop] was called. */
     @Volatile var stopping = false
         private set
-    private var handle = Native.create(
-        config.profile.encodeToByteArray(),
-        when (config.routing) {
-            null -> 0
-            Routing.LISTED -> 2
-            Routing.APPS, Routing.FULL -> 1  // Android chooses the apps; the client carries all they send
-        },
-        when (config.path) {
-            null -> 0
-            Path.STREAMS -> 1
-            Path.TUNNEL -> 2
-        },
-        config.quic, config.way?.key.orEmpty().encodeToByteArray(), config.ways.orEmpty().encodeToByteArray(),
-        config.services?.let(::bytes), askSeconds, Bridge(),
-    )
+    private var handle = create(Bridge())
 
     /** Blocks until [stop], or until the client gives up. Only once. */
     fun run(): Int {
@@ -126,7 +115,12 @@ class Tunnel(config: Config, askSeconds: Int = 0, private val listener: Listener
         with { Native.stop(it) }
     }
 
-    fun select(services: Collection<String>) = with { Native.select(it, bytes(services)) }
+    fun select(server: String, services: Collection<String>) =
+        with { Native.select(it, server.encodeToByteArray(), bytes(services)) }
+    /** The servers in use in a new order. */
+    fun arrange(servers: List<Server>) = with { h ->
+        Native.arrange(h, bytes(servers.map { it.id }), BooleanArray(servers.size) { servers[it].takesOver })
+    }
     fun networkChanged() = with { Native.networkChanged(it) }
     fun woke() = with { Native.woke(it) }
 
@@ -140,14 +134,52 @@ class Tunnel(config: Config, askSeconds: Int = 0, private val listener: Listener
             if (stopping) stop()
             listener.status(Status(JSONObject(json.decodeToString())))
         }
-        override fun catalog(json: ByteArray) =
-            listener.offer(Offer(catalog = Core.services(JSONObject(json.decodeToString()).getJSONArray("services"))))
-        override fun ways(text: ByteArray) = listener.offer(Offer(ways = text.decodeToString()))
+        override fun catalog(json: ByteArray) = serverCatalog(ByteArray(0), json)
+        override fun ways(text: ByteArray) = serverWays(ByteArray(0), text)
+        override fun serverStatus(server: ByteArray, json: ByteArray) =
+            listener.serverStatus(server.decodeToString(), Status(JSONObject(json.decodeToString())))
+        override fun serverCatalog(server: ByteArray, json: ByteArray) = listener.offer(
+            server.decodeToString(), Offer(catalog = Core.services(JSONObject(json.decodeToString()).getJSONArray("services"))),
+        )
+        override fun serverWays(server: ByteArray, text: ByteArray) =
+            listener.offer(server.decodeToString(), Offer(ways = text.decodeToString()))
         override fun log(level: Int, line: ByteArray) = listener.log(level, line.decodeToString())
         override fun systemDns() = listener.systemDns()
     }
 
-    private companion object {
-        fun bytes(list: Collection<String>) = Array(list.size) { list.elementAt(it).encodeToByteArray() }
+    companion object {
+        /** Only asks a server what it offers. */
+        fun asking(config: Config, seconds: Int, listener: Listener) = Tunnel(listener) {
+            Native.create(
+                config.profile.encodeToByteArray(), routing(config), path(config), config.quic,
+                config.way?.key.orEmpty().encodeToByteArray(), config.ways.orEmpty().encodeToByteArray(),
+                config.services?.let(::bytes), seconds, it,
+            )
+        }
+
+        /** Uses all servers that are on. */
+        fun of(servers: List<Server>, listsFolder: String, listener: Listener) = Tunnel(listener) {
+            Native.createSeveral(Array(servers.size) { i ->
+                val s = servers[i]
+                val c = s.choices.config
+                Native.Server(
+                    s.id.encodeToByteArray(), c.profile.encodeToByteArray(), routing(c), path(c), c.quic,
+                    c.way?.key.orEmpty().encodeToByteArray(), c.ways.orEmpty().encodeToByteArray(),
+                    c.services?.let(::bytes), s.on, s.takesOver,
+                )
+            }, listsFolder.encodeToByteArray(), it)
+        }
+
+        private fun routing(c: Config) = when (c.routing) {
+            null -> 0
+            Routing.LISTED -> 2
+            Routing.APPS, Routing.FULL -> 1  // Android chooses the apps; the client carries all they send
+        }
+        private fun path(c: Config) = when (c.path) {
+            null -> 0
+            Path.STREAMS -> 1
+            Path.TUNNEL -> 2
+        }
+        private fun bytes(list: Collection<String>) = Array(list.size) { list.elementAt(it).encodeToByteArray() }
     }
 }

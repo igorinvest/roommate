@@ -9,7 +9,8 @@ ColumnLayout {
 
     required property VpnService vpn
     readonly property var state: vpn.state
-    readonly property bool choosing: state.routing === "listed" && vpn.services.total > 0
+    readonly property bool several: (state.servers ?? []).filter(s => s.on).length > 1
+    readonly property bool choosing: (several || state.routing === "listed") && vpn.services.total > 0
     // The choice that was refused: "listed" or "full".
     property string refused: ""
 
@@ -30,9 +31,19 @@ ColumnLayout {
             vpn.change({ routing: routing })
     }
 
+    ServerChoice { vpn: tab.vpn }
     AskingNote { vpn: tab.vpn }
 
+    FootNote {
+        visible: tab.several
+        text: tab.state.offers_everything === true
+              ? qsTr("This server has no list of services: it carries every site that no server above it has.")
+              : tab.vpn.services.total === 0
+              ? qsTr("This server has not said yet which services it has.")
+              : qsTr("The services below go to this server, unless one above it in Servers has them too.")
+    }
     Card {
+        visible: !tab.several
         Layout.fillWidth: true
         Layout.leftMargin: 14
         Layout.rightMargin: 14
@@ -58,6 +69,7 @@ ColumnLayout {
         }
     }
     FootNote {
+        visible: !tab.several
         text: (tab.state.routing === "listed"
                ? qsTr("Only the services you choose go through Roommate. Everything else goes directly, at full speed.")
                : qsTr("All traffic from this computer goes through Roommate."))

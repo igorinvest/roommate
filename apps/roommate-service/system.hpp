@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "client/platform.hpp"
 
@@ -27,8 +28,13 @@ private:
   bool held_ = false;
 };
 
-// What a client uses to change the network. With `only_ask` it changes nothing.
-client::Platform tunnel_platform(const std::filesystem::path& state, bool only_ask);
+// What a client uses to change the network. `protect`: one for each server it uses, and none for a client that only
+// asks a server and changes nothing. That in `platform` is not set.
+struct NetworkParts {
+  client::Platform platform;
+  std::vector<std::shared_ptr<client::SocketProtect>> protect;
+};
+NetworkParts network_parts(const std::filesystem::path& state, std::size_t servers);
 
 // Undoes the changes a client left behind. Only with the lock.
 void undo_network_changes(const std::filesystem::path& state);

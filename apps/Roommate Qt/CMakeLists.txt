@@ -24,7 +24,8 @@ qt_add_qml_module(roommate-app
     qml/SettingsPage.qml
     qml/ConnectionTab.qml
     qml/TrafficTab.qml
-    qml/ProfileTab.qml
+    qml/ServersTab.qml
+    qml/ServerChoice.qml
     qml/DiagnosticsTab.qml
     qml/AskingNote.qml
     qml/AppButton.qml

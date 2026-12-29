@@ -63,7 +63,7 @@ struct MenuBarContent: View {
             NSApp.activate(ignoringOtherApps: true)
         }
         if servers.isOperator {
-            Button("Servers…") {
+            Button("Your Own Servers…") {
                 openWindow(id: "servers")
                 NSApp.activate(ignoringOtherApps: true)
             }

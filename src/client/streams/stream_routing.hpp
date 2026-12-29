@@ -14,12 +14,16 @@ namespace roommate::client {
 
 // Which connection carries the TCP streams: the one the client signed in over, or QUIC. TCP leaves the packet
 // path while there is one.
+//
+// With a `shared` stack this is one of several users of it: the stack asks its owner where a new connection goes, and
+// the owner asks carrier() here. Packets then go to the stack from its owner, so input() takes none.
 class StreamRouting {
 public:
   using Output = std::function<void(std::span<const std::uint8_t>)>;
   using Failed = std::function<void(core::Errc)>;
 
-  StreamRouting(core::Loop& loop, Output to_tun, Failed failed);
+  // `shared` must outlive this object.
+  StreamRouting(core::Loop& loop, Output to_tun, Failed failed, StreamStack* shared = nullptr);
   ~StreamRouting();
   StreamRouting(const StreamRouting&) = delete;
   StreamRouting& operator=(const StreamRouting&) = delete;
@@ -31,6 +35,8 @@ public:
   void use_quic(core::StreamCarrier* quic, unsigned mtu);
   void drop_quic();
   void prefer_quic(bool quic);
+  // The carrier for new connections, or null.
+  core::StreamCarrier* carrier() const noexcept { return prefer_quic_ && quic_ != nullptr ? quic_ : ws_; }
   bool input(std::span<const std::uint8_t> packet);
   void reset();
 
@@ -43,7 +49,9 @@ private:
   core::Loop& loop_;
   Output to_tun_;
   Failed failed_;
-  std::unique_ptr<StreamStack> stack_;
+  const bool shared_;
+  std::unique_ptr<StreamStack> own_;
+  StreamStack* stack_;
   core::StreamCarrier* ws_ = nullptr;
   core::StreamCarrier* quic_ = nullptr;
   bool prefer_quic_ = false;

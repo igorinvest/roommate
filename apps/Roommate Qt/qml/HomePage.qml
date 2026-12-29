@@ -12,6 +12,21 @@ Page {
     signal importRequested()
 
     readonly property bool working: vpn.phase !== "no-profile" && vpn.phase !== "no-service"
+    readonly property var using: (vpn.state.servers ?? []).filter(s => s.on)
+
+    function about() {
+        if (vpn.phase === "disconnected")
+            return using.length > 1 ? qsTr("Ready for %1 servers").arg(using.length) : qsTr("Ready for %1").arg(using[0]?.name ?? "")
+        if (vpn.phase !== "connected")
+            return ""
+        if (using.length > 1) {
+            const missing = using.filter(s => s.lost).length
+            return missing === 0 ? qsTr("Each site goes to the first of your %1 servers that has it.").arg(using.length)
+                                 : qsTr("%1 of your %2 servers cannot be reached now. See Settings, Servers.").arg(missing).arg(using.length)
+        }
+        return using[0]?.everything ? qsTr("All your traffic goes through Roommate.")
+                                    : qsTr("Your chosen services go through Roommate.")
+    }
 
     background: null
     header: RowLayout {
@@ -58,10 +73,7 @@ Page {
             Layout.fillWidth: true
         }
         Label {
-            text: page.vpn.phase === "connected"
-                  ? (page.vpn.state.routing === "full" ? qsTr("All your traffic goes through Roommate.")
-                                                       : qsTr("Your chosen services go through Roommate."))
-                  : page.vpn.phase === "disconnected" ? qsTr("Ready for %1").arg(page.vpn.state.server) : ""
+            text: page.about()
             color: Theme.secondary
             wrapMode: Text.Wrap
             horizontalAlignment: Text.AlignHCenter
@@ -103,7 +115,9 @@ Page {
         Card {
             id: problem
 
-            readonly property string other: (page.vpn.state.ways ?? []).find(w => w !== page.vpn.state.way) ?? ""
+            // The way in is that of the chosen server, so only when it is the one in use.
+            readonly property string other: page.using.length === 1 && page.using[0].id === page.vpn.state.chosen
+                                            ? (page.vpn.state.ways ?? []).find(w => w !== page.vpn.state.way) ?? "" : ""
 
             visible: !!page.vpn.state.problem
             Layout.fillWidth: true
@@ -118,7 +132,7 @@ Page {
                 }
                 AppButton {
                     text: qsTr("Details")
-                    onClicked: page.settingsRequested(3)
+                    onClicked: page.settingsRequested(page.using.length > 1 ? 2 : 3)
                 }
             }
         }

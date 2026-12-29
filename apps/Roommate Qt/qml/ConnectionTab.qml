@@ -10,7 +10,9 @@ ScrollView {
 
     required property VpnService vpn
     readonly property var state: vpn.state
+    // Whether a change here ends connections.
     readonly property bool connected: vpn.phase === "connected"
+                                      && (state.servers ?? []).some(s => s.on && s.id === state.chosen)
     // The choice that was refused: a way in, "quic" or "streams".
     property string refused: ""
 
@@ -27,6 +29,7 @@ ScrollView {
         width: tab.availableWidth
         spacing: 8
 
+        ServerChoice { vpn: tab.vpn }
         AskingNote { vpn: tab.vpn }
 
         Card {

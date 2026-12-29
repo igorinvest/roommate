@@ -6,6 +6,8 @@ NS_C=$P-client
 NS_I=$P-isp
 NS_S=$P-server
 NS_N=$P-internet
+# Of the suite with several servers.
+NS_MORE="$P-s1 $P-s2 $P-s3 $P-s4"
 
 CLIENT_IP=10.200.1.2
 ISP_CLIENT_IP=10.200.1.1
@@ -87,7 +89,7 @@ EOF
 
 net_pids() {
   local n
-  for n in $NS_C $NS_I $NS_S $NS_N; do ip netns pids "$n" 2>/dev/null || true; done
+  for n in $NS_C $NS_I $NS_S $NS_N $NS_MORE; do ip netns pids "$n" 2>/dev/null || true; done
 }
 
 net_down() {
@@ -106,7 +108,7 @@ net_down() {
     sleep 0.2
   fi
   rm -rf "$STATE_DIR"
-  for n in $NS_C $NS_I $NS_S $NS_N; do ip netns del "$n" 2>/dev/null || true; done
+  for n in $NS_C $NS_I $NS_S $NS_N $NS_MORE; do ip netns del "$n" 2>/dev/null || true; done
   rm -rf "/etc/netns/$NS_C" "/etc/netns/$NS_S"
 }
 

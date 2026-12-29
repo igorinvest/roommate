@@ -81,6 +81,8 @@ In **Settings → Traffic**, choose what goes through the VPN:
 
 A server offers either a list of services or everything. The app tells you if your choice does not fit the server.
 
+In **Settings → Servers** you can add more servers and use [several at once](../../docs/several-servers.md). Their lists of services then decide what goes where, instead of the choice above.
+
 You can also connect from a **quick settings tile**, and disconnect from the notification.
 
 To stay connected at all times, open Android's VPN settings, choose the settings of Roommate, and turn on **Always-on VPN**. With **Block connections without VPN**, nothing leaves the device while Roommate is not connected.

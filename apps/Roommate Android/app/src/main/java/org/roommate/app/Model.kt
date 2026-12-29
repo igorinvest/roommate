@@ -21,8 +21,8 @@ class Model : ViewModel() {
         private set
     var askError by mutableStateOf<String?>(null)
         private set
-    /** When the server last answered, and about which profile: moving between pages does not ask again. */
-    private var asked: Pair<String, Long>? = null
+    /** When each server last answered, by its profile: moving between pages does not ask again. */
+    private val asked = HashMap<String, Long>()
 
     /** Shows a link from another app, for the user to decide. */
     fun offer(text: String) {
@@ -42,33 +42,58 @@ class Model : ViewModel() {
         done()
     }
 
-    fun removeProfile() {
-        RoommateVpnService.disconnect()
-        Store.remove()
+    fun remove(id: String) = trying {
         askError = null
+        val left = Store.servers.value?.without(id)
+        if (left == null) {
+            RoommateVpnService.disconnect()
+            Store.remove()
+        } else if (Store.change { it.without(id) }) {
+            RoommateVpnService.restart()
+        }
+    }
+
+    /** The one the settings are about. */
+    fun select(id: String) = trying {
+        askError = null
+        Store.change { it.copy(selectedId = id) }
+    }
+
+    fun switch(id: String, on: Boolean) = trying { if (Store.change { it.switched(id, on) }) RoommateVpnService.restart() }
+
+    /** Changes the order or who takes over, without connecting again. */
+    fun arrange(what: (Servers) -> Servers?) = trying {
+        if (Store.change(what)) Store.servers.value?.let { RoommateVpnService.arrange(it.using) }
     }
 
     /** Changes a setting that needs a new connection. */
-    fun change(what: (Choices) -> Config?) = trying { if (Store.update(what)) RoommateVpnService.restart() }
+    fun change(id: String? = null, what: (Choices) -> Config?) = trying {
+        if (Store.update(id, what) && Store.servers.value?.let { s -> id != null || s.selected.on } == true) RoommateVpnService.restart()
+    }
 
     fun setServices(ids: Set<String>, on: Boolean) = trying {
         if (Store.update { it.withServices(ids, on) }) {
-            Store.choices.value?.config?.services?.let(RoommateVpnService::select)
+            Store.servers.value?.selected?.let { s -> s.choices.config.services?.let { RoommateVpnService.select(s.id, it) } }
         }
     }
 
     fun ask(again: Boolean = false) {
-        val config = Store.choices.value?.config ?: return
+        val server = Store.servers.value?.selected ?: return
+        val config = server.choices.config
         if (asking || RoommateVpnService.now.value.phase != Phase.DISCONNECTED) return
-        val (profile, at) = asked ?: ("" to 0L)
-        if (!again && profile == config.profile && SystemClock.elapsedRealtime() - at < 60_000) return
+        val at = asked[config.profile]
+        if (!again && at != null && SystemClock.elapsedRealtime() - at < 60_000) return
         asking = true
         askError = null
         viewModelScope.launch {
-            val answer = withContext(Dispatchers.IO) { runCatching { Core.ask(config).also { Store.learn(it, config.profile) } } }
+            val answer = withContext(Dispatchers.IO) {
+                runCatching { Core.ask(config).also { Store.learn(server.id, it, config.profile) } }
+            }
             asking = false
-            if (Store.choices.value?.config?.profile != config.profile) return@launch ask(again = true)
-            answer.onSuccess { asked = config.profile to SystemClock.elapsedRealtime() }.onFailure { askError = it.message }
+            answer.onSuccess { asked[config.profile] = SystemClock.elapsedRealtime() }
+            // Another server is shown by now, or it has another profile.
+            if (Store.servers.value?.selected?.choices?.config?.profile != config.profile) return@launch ask()
+            answer.onFailure { askError = it.message }
         }
     }
 

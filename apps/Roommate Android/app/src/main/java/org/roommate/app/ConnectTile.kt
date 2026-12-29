@@ -23,7 +23,7 @@ class ConnectTile : TileService() {
         val s = CoroutineScope(Dispatchers.Main + Job())
         scope = s
         s.launch {
-            combine(RoommateVpnService.now, Store.choices) { now, choices -> now.phase to (choices != null) }
+            combine(RoommateVpnService.now, Store.servers) { now, servers -> now.phase to (servers != null) }
                 .collect { (phase, ready) -> show(phase, ready) }
         }
     }
@@ -46,7 +46,7 @@ class ConnectTile : TileService() {
     override fun onClick() {
         when {
             RoommateVpnService.now.value.phase.on -> RoommateVpnService.disconnect()
-            Store.choices.value == null || VpnService.prepare(this) != null -> openApp()
+            Store.servers.value == null || VpnService.prepare(this) != null -> openApp()
             else -> RoommateVpnService.connect(this)
         }
     }

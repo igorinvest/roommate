@@ -21,13 +21,34 @@
 
 namespace roommate::client {
 
+// Whether a client can be made from these.
+bool usable(const ClientSettings& settings);
+
+// What a client that is one of several shares with the others (servers/several_servers.hpp).
+struct SharedParts {
+  core::Loop& loop;
+  // The one stack for the streams of all of them, or null.
+  StreamStack* streams = nullptr;
+  core::Ipv4 server_ip;
+  // The client has ended by itself. It may be destroyed only after this call has returned.
+  std::function<void(core::Errc)> ended;
+};
+
 // Connects, signs in, sets the device up and connects again when the connection is lost. Owns the parts of
 // the client. All of it runs on the thread that calls run(); what other threads call is posted there.
 class ClientCore final : public Client {
 public:
   ClientCore(ClientSettings settings, Platform platform, ClientCallbacks callbacks,
              std::shared_ptr<core::TrafficShaping> shaping, std::unique_ptr<core::Loop> loop);
+  // One of several, all on the thread of the shared loop: start() instead of run(). It leaves the DNS of the device
+  // and the TCP connections of the shared stack alone.
+  ClientCore(ClientSettings settings, Platform platform, ClientCallbacks callbacks,
+             std::shared_ptr<core::TrafficShaping> shaping, SharedParts shared);
   ~ClientCore() override;
+
+  core::Status start();
+  // Where new TCP connections can travel as streams now; null when they go as packets.
+  core::StreamCarrier* stream_carrier() const noexcept { return streams_.carrier(); }
 
   core::Status run() override;
   void stop() override;
@@ -35,6 +56,10 @@ public:
   void select(std::vector<std::string> services) override;
 
 private:
+  ClientCore(ClientSettings settings, Platform platform, ClientCallbacks callbacks,
+             std::shared_ptr<core::TrafficShaping> shaping, std::unique_ptr<core::Loop> own, core::Loop* loop,
+             std::optional<SharedParts> shared);
+
   enum class Phase : std::uint8_t {
     connecting,
     await_challenge,  // asked to sign in
@@ -108,7 +133,10 @@ private:
   ClientSettings settings_;
   Platform platform_;
   ClientCallbacks callbacks_;
-  std::unique_ptr<core::Loop> loop_;
+  // Null when the loop is shared.
+  std::unique_ptr<core::Loop> own_loop_;
+  core::Loop* loop_;
+  std::optional<SharedParts> shared_;
   core::Lifetime lifetime_;
 
   Phase phase_ = Phase::connecting;
@@ -121,6 +149,8 @@ private:
   core::Timer retry_;
   core::Timer stats_timer_;
   core::Timer time_limit_;
+  // From the start of an attempt until the client is signed in.
+  core::Timer attempt_limit_;
   std::unique_ptr<WsClient> ws_;
   // Declared after ws_: the carrier refers to it. Before transports_, whose QUIC calls it when it goes.
   StreamRouting streams_;

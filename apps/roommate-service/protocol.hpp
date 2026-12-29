@@ -22,8 +22,12 @@ enum class Command : std::uint8_t {
   watch,           // send the state now and after each change
   connect,         //
   disconnect,      //
-  import_profile,  // `profile`: an import link, or the text of a configuration file
-  remove_profile,  //
+  import_profile,  // `profile`: an import link, or the text of a configuration file. It adds a server, or replaces the
+                   // profile of a server that is there
+  remove_profile,  // that of `server`
+  choose,          // `server` is the one the settings, `ask`, `set` and `select` are about from now on
+  use,             // turn `server` on or off
+  arrange,         // move `server` `by` places down, or up when negative; whether it `takes_over`
   ask,             // ask the server what it offers, with the VPN off
   change,          // the settings that are set
   select,          // turn `services` on or off
@@ -36,6 +40,9 @@ struct Request {
   std::int64_t id = 0;
   Command command = Command::watch;
   std::string profile;
+  std::string server;
+  int by = 0;
+  std::optional<bool> takes_over;
   // ask: also when it was asked a moment ago.
   bool again = false;
   std::optional<client::Routing> routing;
@@ -58,9 +65,29 @@ std::expected<Request, BadRequest> parse_request(std::string_view line);
 // Whether it decides where the computer's traffic goes, which only an administrator may do.
 bool needs_administrator(Command c);
 
+struct ServerState {
+  std::string id;
+  std::string name;
+  bool on = false;
+  bool takes_over = false;
+  // Whether it has said what it has; until then its sites do not go to it.
+  bool known = false;
+  // The user's choice when it is the only one that is on: everything, not chosen services.
+  bool everything = false;
+  std::string words;  // how it is doing, while the VPN is on
+  bool lost = false;
+
+  bool operator==(const ServerState&) const = default;
+};
+
 // Everything the app shows but the list of services. Empty text and missing values: nothing to show.
 struct State {
   std::string phase;  // no-profile, disconnected, connecting, connected, reconnecting, disconnecting
+  // In the order that decides which one gets a site that several of them have.
+  std::vector<ServerState> servers;
+  int most_on = 0;
+  // The rest up to `transport` is about this one of them.
+  std::string chosen;
   std::string server;
   std::uint16_t port = 0;
   std::string way;
@@ -77,7 +104,7 @@ struct State {
   std::optional<bool> offers_streams;
   std::optional<bool> offers_everything;
   bool start_with_computer = false;
-  std::string transport;  // reality, ws or quic, while connected
+  std::string transport;  // reality, ws or quic, while connected to one server
   std::string problem;    // why it does not connect
   std::string ended;      // why the VPN turned itself off
   bool ended_login = false;

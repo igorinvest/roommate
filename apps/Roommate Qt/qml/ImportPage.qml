@@ -9,8 +9,8 @@ Page {
     id: page
 
     required property VpnService vpn
-    // Another profile is in use: it can be kept.
-    property bool replacing: false
+    // There is a server already.
+    property bool another: false
     property bool showErrors: true
     signal cancelled()
 
@@ -40,7 +40,7 @@ Page {
             Layout.alignment: Qt.AlignHCenter
         }
         Label {
-            text: page.replacing ? qsTr("Replace your profile") : qsTr("Add your profile")
+            text: page.another ? qsTr("Add a server") : qsTr("Add your profile")
             font.pixelSize: Theme.title
             font.weight: Font.DemiBold
             horizontalAlignment: Text.AlignHCenter
@@ -73,7 +73,7 @@ Page {
             Item { Layout.fillWidth: true }
             Spinner { visible: page.vpn.changingProfile }
             AppButton {
-                visible: page.replacing
+                visible: page.another
                 text: qsTr("Cancel")
                 onClicked: page.cancelled()
             }

@@ -23,6 +23,7 @@ namespace {
 constexpr core::Ipv4 loopback{0x7f000001u};
 constexpr auto catalog_wait = 5s;
 constexpr std::int64_t longest_delay_ms = 30000;
+constexpr std::chrono::seconds longest_attempt{15};
 
 std::optional<core::Ipv4> resolve(const std::string& host) {
   if (auto ip = core::Ipv4::parse(host)) {
@@ -47,10 +48,23 @@ bool is(const proto::ErrorMessage& m, proto::ErrorCode code) { return m.code == 
 
 ClientCore::ClientCore(ClientSettings settings, Platform platform, ClientCallbacks callbacks,
                        std::shared_ptr<core::TrafficShaping> shaping, std::unique_ptr<core::Loop> loop)
+    : ClientCore(std::move(settings), std::move(platform), std::move(callbacks), std::move(shaping), std::move(loop),
+                 nullptr, std::nullopt) {}
+
+ClientCore::ClientCore(ClientSettings settings, Platform platform, ClientCallbacks callbacks,
+                       std::shared_ptr<core::TrafficShaping> shaping, SharedParts shared)
+    : ClientCore(std::move(settings), std::move(platform), std::move(callbacks), std::move(shaping), nullptr,
+                 &shared.loop, std::optional(shared)) {}
+
+ClientCore::ClientCore(ClientSettings settings, Platform platform, ClientCallbacks callbacks,
+                       std::shared_ptr<core::TrafficShaping> shaping, std::unique_ptr<core::Loop> own, core::Loop* loop,
+                       std::optional<SharedParts> shared)
     : settings_(std::move(settings)),
       platform_(std::move(platform)),
       callbacks_(std::move(callbacks)),
-      loop_(std::move(loop)),
+      own_loop_(std::move(own)),
+      loop_(own_loop_ ? own_loop_.get() : loop),
+      shared_(std::move(shared)),
       tunnel_(core::TunnelCallbacks{[this](std::span<const std::uint8_t> pkt) { to_device(pkt); },
                                     [this](std::vector<core::capsule::AssignedAddress> a) { on_address(a); },
                                     [this](std::vector<core::capsule::IpRange> r) { on_routes(std::move(r)); }},
@@ -68,9 +82,10 @@ ClientCore::ClientCore(ClientSettings settings, Platform platform, ClientCallbac
       retry_(*loop_),
       stats_timer_(*loop_),
       time_limit_(*loop_),
+      attempt_limit_(*loop_),
       streams_(
           *loop_, [this](std::span<const std::uint8_t> pkt) { to_device(pkt); },
-          [this](Errc e) { platform_failed(Level::error, e); }),
+          [this](Errc e) { platform_failed(Level::error, e); }, shared_ ? shared_->streams : nullptr),
       transports_(
           *loop_, settings_, tunnel_, streams_, protector(),
           TransportSwitch::Hooks{
@@ -94,7 +109,22 @@ void ClientCore::post(core::Loop::Task task) {
 }
 
 core::Status ClientCore::run() {
-  auto ip = resolve(settings_.server);
+  if (shared_) {
+    return core::fail(Errc::unsupported);
+  }
+  if (auto st = start(); !st) {
+    return st;
+  }
+  loop_->run();
+  shut_down();
+  if (result_ != Errc::ok) {
+    return core::fail(result_);
+  }
+  return {};
+}
+
+core::Status ClientCore::start() {
+  auto ip = shared_ ? std::optional(shared_->server_ip) : resolve(settings_.server);
   if (!ip) {
     platform_failed(Level::error, Errc::socket);
     return core::fail(Errc::socket);
@@ -109,15 +139,10 @@ core::Status ClientCore::run() {
   if (platform_.watch) {
     (void)platform_.watch->start(*loop_, [this] { on_network_change(); });
   }
-  loop_->post([this] { connect(); });
+  post([this] { connect(); });
   log_stats_later();
   if (settings_.time_limit_s != 0) {
     time_limit_.start(std::chrono::seconds{settings_.time_limit_s}, [this] { finish(Errc::gave_up); });
-  }
-  loop_->run();
-  shut_down();
-  if (result_ != Errc::ok) {
-    return core::fail(result_);
   }
   return {};
 }
@@ -169,7 +194,13 @@ void ClientCore::connect() {
     closed_ = WsClose::connect_failed;
     closed_detail_ = 0;
     reconnect_later();
+    return;
   }
+  // Where packets are lost without a word, the system would go on trying for minutes.
+  attempt_limit_.start(longest_attempt, [this] {
+    refusal_ = WsClose::connect_failed;
+    ws_->close(1001);
+  });
 }
 
 WsTarget ClientCore::target() const {
@@ -210,6 +241,7 @@ void ClientCore::on_closed(WsClose why, int detail) {
   }
   closed_ = why;
   closed_detail_ = detail;
+  attempt_limit_.stop();
   keepalive_.stop();
   transports_.detach();
   log(Level::info, Event::client_disconnected, {{Field::reason, why}, {Field::code, detail}});
@@ -344,6 +376,7 @@ void ClientCore::on_message(const proto::Challenge& m) {
 
 void ClientCore::on_message(const proto::SessionInfo& m) {
   phase_ = Phase::tunnel;
+  attempt_limit_.stop();
   const bool resumed = remember_session(m);
   transports_.attach(*ws_, resumed, m.streams, mtu_);
   keepalive_.start();
@@ -501,6 +534,9 @@ std::vector<core::Ipv4> ClientCore::start_dns() {
   if (!settings_.use_server_dns || dns_.empty()) {
     return {};
   }
+  if (shared_) {
+    return dns_;
+  }
   dns_relay_.start(*address_, dns_.front());
   auto servers = dns_;
   if (settings_.routing == Routing::listed) {
@@ -550,8 +586,16 @@ void ClientCore::finish(Errc result) {
   result_ = result;
   phase_ = Phase::stopping;
   end_all(true);
+  if (!shared_) {
+    status(ClientState::stopped, result);
+    loop_->stop();
+    return;
+  }
+  const auto ended = shared_->ended;
   status(ClientState::stopped, result);
-  loop_->stop();
+  if (ended) {
+    ended(result);
+  }
 }
 
 // `graceful` tells the server.
@@ -559,6 +603,7 @@ void ClientCore::end_all(bool graceful) {
   keepalive_.stop();
   stats_timer_.stop();
   time_limit_.stop();
+  attempt_limit_.stop();
   retry_.stop();
   transports_.stop(graceful);
   if (ws_ && graceful) {
@@ -582,7 +627,9 @@ void ClientCore::shut_down() {
   if (platform_.protect) {
     platform_.protect->release();
   }
-  loop_->run_once();
+  if (!shared_) {
+    loop_->run_once();
+  }
 }
 
 // ---- Telling the program
@@ -629,11 +676,14 @@ void ClientCore::log_stats_later() {
   });
 }
 
+bool usable(const ClientSettings& s) {
+  return !s.server.empty() && core::auth::valid_token_format(s.token) && s.secret.size() == core::auth::secret_size &&
+         s.keepalive_min_s != 0;
+}
+
 core::Result<std::unique_ptr<Client>> Client::create(ClientSettings settings, Platform platform, ClientCallbacks cb,
                                                      std::shared_ptr<core::TrafficShaping> shaping) {
-  if (settings.server.empty() || !core::auth::valid_token_format(settings.token) ||
-      settings.secret.size() != core::auth::secret_size || !platform.packets == !platform.flow || !platform.network ||
-      settings.keepalive_min_s == 0) {
+  if (!usable(settings) || !platform.packets == !platform.flow || !platform.network) {
     return core::fail(Errc::invalid_argument);
   }
   auto loop = core::Loop::create();

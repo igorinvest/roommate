@@ -9,11 +9,11 @@ Page {
     required property VpnService vpn
     property int tab: 0
     signal closed()
-    signal replaceRequested()
+    signal addRequested()
 
     // Keeps what the server offers fresh while this is open.
-    readonly property string askWhen: vpn.phase
-    onAskWhenChanged: if (askWhen === "disconnected") vpn.ask()
+    readonly property string askWhen: vpn.phase === "disconnected" ? vpn.state.chosen ?? "" : ""
+    onAskWhenChanged: if (askWhen) vpn.ask()
     Component.onCompleted: vpn.ask()
 
     background: null
@@ -46,7 +46,7 @@ Page {
             Layout.rightMargin: 14
 
             Repeater {
-                model: [qsTr("Connection"), qsTr("Traffic"), qsTr("Profile"), qsTr("Diagnostics")]
+                model: [qsTr("Connection"), qsTr("Traffic"), qsTr("Servers"), qsTr("Diagnostics")]
                 TabButton {
                     id: button
                     required property string modelData
@@ -77,9 +77,9 @@ Page {
 
         ConnectionTab { vpn: page.vpn }
         TrafficTab { vpn: page.vpn }
-        ProfileTab {
+        ServersTab {
             vpn: page.vpn
-            onReplaceRequested: page.replaceRequested()
+            onAddRequested: page.addRequested()
         }
         DiagnosticsTab {
             vpn: page.vpn

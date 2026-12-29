@@ -22,23 +22,37 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     // What the app asks for; guarded by lock.
     private var lastStatus = Data("{}".utf8)
-    private var lastCatalog = Data("null".utf8)
-    private var lastWays: String?
+    private struct Heard {
+        var status = Data("null".utf8)
+        var catalog = Data("null".utf8)
+        var ways = Data("null".utf8)
+    }
+    private var servers: [String: Heard] = [:]
     private var recentLog: [String] = []
 
     // MARK: - Lifecycle
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
-        guard let proto = protocolConfiguration as? NETunnelProviderProtocol,
-              let config = TunnelConfiguration(provider: proto.providerConfiguration) else {
+        guard let proto = protocolConfiguration as? NETunnelProviderProtocol else {
             completionHandler(TunnelError.message("No profile. Import one in the Roommate app."))
             return
         }
-        serverName = proto.serverAddress ?? "roommate"
+        let saved = SavedServer.all(in: proto.providerConfiguration)
+        guard saved.contains(where: \.on) else {
+            completionHandler(TunnelError.message(saved.isEmpty ? "No profile. Import one in the Roommate app."
+                                                                : "No server is on. Turn one on in the Roommate app."))
+            return
+        }
+        // The system wants an address here; with several servers there is not one.
+        let used = saved.filter(\.on)
+        serverName = used.count == 1 ? proto.serverAddress ?? "127.0.0.1" : "127.0.0.1"
 
         var error: UnsafeMutablePointer<CChar>?
-        let created = config.withOptions { options in
-            rm_tunnel_create(config.profile, options, callbacks(), &error)
+        // What the servers' lists hold is kept here for the times when a server cannot be reached.
+        let lists = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("Lists").path
+        let created = withCServers(saved) {
+            rm_tunnel_create_several($0, $1, lists, callbacks(), serverCallbacks(), &error)
         }
         guard let created else {
             completionHandler(TunnelError.message(take(error) ?? "The profile is not valid."))
@@ -125,8 +139,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         switch request.command {
         case .select:
-            let services = request.services ?? []
-            withTunnel { t in withCStrings(services) { rm_tunnel_select(t, $0, services.count) } }
+            let services = request.services ?? [], server = request.server ?? ""
+            withTunnel { t in withCStrings(services) { rm_tunnel_select_on(t, server, $0, services.count) } }
+            completionHandler?(snapshot())
+        case .arrange:
+            let order = request.order ?? []
+            let takeOver = order.map { Int32($0.takesOver ? 1 : 0) }
+            withTunnel { t in withCStrings(order.map(\.server)) { rm_tunnel_arrange(t, $0, takeOver, order.count) } }
             completionHandler?(snapshot())
         case .status:
             completionHandler?(snapshot())
@@ -137,13 +156,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         lock.locked {
             var out = Data("{\"status\":".utf8)
             out.append(lastStatus)
-            out.append(Data(",\"catalog\":".utf8))
-            out.append(lastCatalog)
-            if let lastWays, let ways = try? JSONEncoder().encode(lastWays) {
+            out.append(Data(",\"servers\":{".utf8))
+            // The ids are letters, digits and "-".
+            for (i, s) in servers.enumerated() {
+                out.append(Data("\(i == 0 ? "" : ",")\"\(s.key)\":{\"status\":".utf8))
+                out.append(s.value.status)
+                out.append(Data(",\"catalog\":".utf8))
+                out.append(s.value.catalog)
                 out.append(Data(",\"ways\":".utf8))
-                out.append(ways)
+                out.append(s.value.ways)
+                out.append(Data("}".utf8))
             }
-            out.append(Data(",\"log\":".utf8))
+            out.append(Data("},\"log\":".utf8))
             out.append((try? JSONEncoder().encode(recentLog)) ?? Data("[]".utf8))
             out.append(Data("}".utf8))
             return out
@@ -168,23 +192,28 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             guard let ctx, let json else { return }
             Unmanaged<PacketTunnelProvider>.fromOpaque(ctx).takeUnretainedValue().status(Data(String(cString: json).utf8))
         }
-        cb.catalog = { ctx, json in
-            guard let ctx, let json else { return }
-            let me = Unmanaged<PacketTunnelProvider>.fromOpaque(ctx).takeUnretainedValue()
-            let data = Data(String(cString: json).utf8)
-            me.lock.locked { me.lastCatalog = data }
-        }
-        cb.ways = { ctx, text in
-            guard let ctx, let text else { return }
-            let me = Unmanaged<PacketTunnelProvider>.fromOpaque(ctx).takeUnretainedValue()
-            let ways = String(cString: text)
-            me.lock.locked { me.lastWays = ways }
-        }
         cb.log = { ctx, level, line in
             guard let ctx, let line else { return }
             Unmanaged<PacketTunnelProvider>.fromOpaque(ctx).takeUnretainedValue().log(level, String(cString: line))
         }
         return cb
+    }
+
+    private func serverCallbacks() -> rm_server_callbacks {
+        var cb = rm_server_callbacks()
+        cb.status = { PacketTunnelProvider.heard($0, $1, $2, \.status) { Data($0.utf8) } }
+        cb.catalog = { PacketTunnelProvider.heard($0, $1, $2, \.catalog) { Data($0.utf8) } }
+        cb.ways = { PacketTunnelProvider.heard($0, $1, $2, \.ways) { (try? JSONEncoder().encode($0)) ?? Data("null".utf8) } }
+        return cb
+    }
+
+    private static func heard(_ ctx: UnsafeMutableRawPointer?, _ server: UnsafePointer<CChar>?,
+                              _ text: UnsafePointer<CChar>?, _ what: WritableKeyPath<Heard, Data>,
+                              _ json: (String) -> Data) {
+        guard let ctx, let server, let text else { return }
+        let me = Unmanaged<PacketTunnelProvider>.fromOpaque(ctx).takeUnretainedValue()
+        let id = String(cString: server), data = json(String(cString: text))
+        me.lock.locked { me.servers[id, default: Heard()][keyPath: what] = data }
     }
 
     private func write(_ packets: UnsafePointer<rm_packet>, _ count: Int) {

@@ -60,30 +60,32 @@ import androidx.compose.ui.unit.dp
 /** One switch and the state; everything else is one tap away. */
 @Composable
 fun HomeScreen(model: Model, connect: () -> Unit, open: (Page) -> Unit) {
-    val choices by Store.choices.collectAsState()
+    val servers by Store.servers.collectAsState()
     val now by RoommateVpnService.now.collectAsState()
     val privateDns by NetworkWatch.privateDns.collectAsState()
-    val c = choices
+    val all = servers
+    // The only server in use, if it is one.
+    val c = all?.using?.singleOrNull()?.choices
     // A link that came while there is a profile: the user decides about it here.
-    val replacing = c != null && model.linkFromOutside
+    val adding = all != null && model.linkFromOutside
     val stay = {
         model.link = ""
         model.linkFromOutside = false
     }
-    BackHandler(replacing, stay)
+    BackHandler(adding, stay)
 
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth().height(64.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Text("Roommate", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            if (replacing) TextButton(stay) { Text("Cancel") }
-            else if (c != null) TextButton({ open(Page.LIST) }) { Text("Settings") }
+            if (adding) TextButton(stay) { Text("Cancel") }
+            else if (all != null) TextButton({ open(Page.LIST) }) { Text("Settings") }
         }
         Column(
             Modifier.weight(1f).widthIn(max = 460.dp).verticalScroll(rememberScrollState()),
             Arrangement.Center, Alignment.CenterHorizontally,
         ) {
-            if (c == null || replacing) {
-                ImportForm(model, if (replacing) "Replace your profile" else "Add your profile")
+            if (all == null || adding) {
+                ImportForm(model, if (adding) "Add a server" else "Add your profile")
             } else {
                 Logo(now.phase == Phase.CONNECTED, 88)
                 Spacer(Modifier.height(28.dp))
@@ -93,12 +95,14 @@ fun HomeScreen(model: Model, connect: () -> Unit, open: (Page) -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 Text(
                     when (now.phase) {
-                        Phase.CONNECTED -> when (c.routing) {
+                        Phase.CONNECTED -> when (c?.routing) {
                             Routing.LISTED -> "Your chosen services go through Roommate."
                             Routing.APPS -> "Your chosen apps go through Roommate."
                             Routing.FULL -> "All your traffic goes through Roommate."
+                            null -> if (now.missing == 0) "Each site goes to the first of your ${all.using.size} servers that has it."
+                            else "${now.missing} of your ${all.using.size} servers cannot be reached now. See Settings > Servers."
                         }
-                        Phase.DISCONNECTED -> "Ready for ${c.summary.server}"
+                        Phase.DISCONNECTED -> "Ready for ${all.using.singleOrNull()?.name ?: "${all.using.size} servers"}"
                         else -> ""
                     },
                     Modifier.heightIn(min = 48.dp), MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
@@ -110,16 +114,18 @@ fun HomeScreen(model: Model, connect: () -> Unit, open: (Page) -> Unit) {
             val ended = now.ended
             if (problem != null) {
                 Banner(problem) {
-                    c?.otherWay?.let { other -> OutlinedButton({ model.change { it.config.copy(way = other) } }) { Text("Use ${other.label}") } }
+                    c?.otherWay?.let { other ->
+                        OutlinedButton({ model.change(all.using.first().id) { it.config.copy(way = other) } }) { Text("Use ${other.label}") }
+                    }
                     OutlinedButton({ open(Page.DIAGNOSTICS_ONLY) }) { Text("Details") }
                 }
             } else if (ended != null) {
                 Banner(ended.text) {
-                    if (ended.login) OutlinedButton({ open(Page.PROFILE_ONLY) }) { Text("Replace profile") }
+                    if (ended.login) OutlinedButton({ open(Page.SERVERS_ONLY) }) { Text("Replace profile") }
                     else OutlinedButton({ open(Page.DIAGNOSTICS_ONLY) }) { Text("Details") }
                     TextButton(RoommateVpnService::dismissEnded) { Text("Dismiss") }
                 }
-            } else if (now.phase == Phase.CONNECTED && c?.routing == Routing.LISTED && privateDns != null) {
+            } else if (now.phase == Phase.CONNECTED && (c == null || c.routing == Routing.LISTED) && privateDns != null) {
                 Banner(privateDnsProblem(privateDns)) {}
             }
             model.error?.let { text -> Banner(text) { TextButton({ model.error = null }) { Text("Dismiss") } } }

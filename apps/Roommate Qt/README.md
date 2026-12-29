@@ -53,7 +53,7 @@ In **Settings**:
 |---|---|
 | **Connection** | The way in, QUIC, and streams or tunnel. If one way does not work on your network, try another. **Connect when the computer starts** is off until you turn it on. |
 | **Traffic** | Send everything through the VPN, or only the services you choose |
-| **Profile** | Replace or remove the profile |
+| **Servers** | Add or remove a server. [Several servers](../../docs/several-servers.md) can be on at once |
 | **Diagnostics** | What happened during the connection. **Copy Report** copies it, so that you can send it to the server's operator |
 
 If your desktop shows icons in its panel, Roommate has one there: connect and disconnect from its menu. GNOME does not show such icons by default. Without one, closing the window also closes the app, and the VPN stays as it is.

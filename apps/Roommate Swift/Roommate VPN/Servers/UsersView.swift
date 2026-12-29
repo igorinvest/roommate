@@ -259,9 +259,10 @@ struct ConnectDeviceView: View {
             Text("Use \(server.name) on this device").font(.headline)
             UserNameField(name: $name, hint: "A user with this name is used if there is one, or added.")
             if tunnel.phase != .noProfile {
-                Text("This replaces the profile the app uses now\(tunnel.summary.map { " (\($0.server))" } ?? "").")
+                Text("The app then uses this server together with the ones it has. A profile for this server is replaced.")
                     .font(.caption)
-                    .foregroundStyle(Theme.busy)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let error { Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
             HStack {

@@ -175,6 +175,43 @@ bool set_src_v4(std::span<std::uint8_t> pkt, Ipv4 addr) noexcept { return set_ad
 
 bool set_dst_v4(std::span<std::uint8_t> pkt, Ipv4 addr) noexcept { return set_addr(pkt, 16, addr); }
 
+std::span<std::uint8_t> quoted_v4(std::span<std::uint8_t> pkt) noexcept {
+  if (pkt.size() < 20 || (pkt[0] >> 4) != 4 || pkt[9] != proto_icmp || (get16(pkt, 6) & 0x3fffu) != 0) {
+    return {};
+  }
+  const std::size_t at = std::size_t{pkt[0] & 0x0fu} * 4;
+  if (at < 20 || pkt.size() < at + 8 + 20) {
+    return {};
+  }
+  // Unreachable, source quench, redirect, time exceeded, parameter problem.
+  const auto type = pkt[at];
+  if (type != 3 && type != 4 && type != 5 && type != 11 && type != 12) {
+    return {};
+  }
+  const auto quoted = pkt.subspan(at + 8);
+  return (quoted[0] >> 4) == 4 ? quoted : std::span<std::uint8_t>{};
+}
+
+void renew_icmp_v4(std::span<std::uint8_t> pkt) noexcept {
+  const auto icmp = pkt.subspan(std::size_t{pkt[0] & 0x0fu} * 4);
+  set16(icmp, 2, 0);
+  set16(icmp, 2, static_cast<std::uint16_t>(~fold(sum_bytes(icmp, 0))));
+}
+
+std::optional<Ports4> ports_v4(std::span<const std::uint8_t> pkt) noexcept {
+  if (pkt.size() < 20 || (pkt[0] >> 4) != 4) {
+    return std::nullopt;
+  }
+  Ports4 out{pkt[9], 0, 0};
+  const std::size_t at = std::size_t{pkt[0] & 0x0fu} * 4;
+  if ((out.protocol == proto_tcp || out.protocol == proto_udp) && (get16(pkt, 6) & 0x1fffu) == 0 && at >= 20 &&
+      pkt.size() >= at + 4) {
+    out.src = get16(pkt, at);
+    out.dst = get16(pkt, at + 2);
+  }
+  return out;
+}
+
 std::optional<Udp4> udp_v4(std::span<const std::uint8_t> pkt) noexcept {
   auto m = inspect(pkt);
   if (!m || m->version != 4 || m->protocol != proto_udp || m->header_size < 28 || (get16(pkt, 6) & 0x3fffu) != 0) {

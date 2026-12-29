@@ -13,6 +13,9 @@ struct Request {
   std::int64_t id = 0;
   std::string request;
   std::optional<std::string> profile;
+  std::optional<std::string> server;
+  std::optional<int> by;
+  std::optional<bool> takes_over;
   std::optional<bool> again;
   std::optional<std::string> routing;
   std::optional<std::string> path;
@@ -52,12 +55,15 @@ namespace {
 
 constexpr glz::opts read_opts{.null_terminated = false, .error_on_unknown_keys = true};
 
-constexpr std::array<std::pair<std::string_view, Command>, 11> commands{{
+constexpr std::array<std::pair<std::string_view, Command>, 14> commands{{
     {"watch", Command::watch},
     {"connect", Command::connect},
     {"disconnect", Command::disconnect},
     {"import", Command::import_profile},
     {"remove_profile", Command::remove_profile},
+    {"choose", Command::choose},
+    {"use", Command::use},
+    {"arrange", Command::arrange},
     {"ask", Command::ask},
     {"set", Command::change},
     {"select", Command::select},
@@ -135,6 +141,19 @@ std::expected<Request, BadRequest> parse_request(std::string_view line) {
       return bad("the profile is too long");
     }
     out.profile = std::move(*in.profile);
+  }
+  if (out.command == Command::remove_profile || out.command == Command::choose || out.command == Command::use ||
+      out.command == Command::arrange) {
+    if (!in.server) {
+      return bad("there is no server in the request");
+    }
+    if (out.command == Command::use && !in.on) {
+      return bad("on or off is not in the request");
+    }
+    out.server = std::move(*in.server);
+    out.by = in.by.value_or(0);
+    out.takes_over = in.takes_over;
+    out.on = in.on.value_or(false);
   }
   if (out.command == Command::select) {
     if (!in.services || in.services->empty() || !in.on) {

@@ -50,7 +50,7 @@ ColumnLayout {
         Layout.rightMargin: 14
         Layout.bottomMargin: 14
         Label {
-            text: tab.vpn.phase === "connected" ? qsTr("Connected over %1").arg(tab.transports[tab.vpn.state.transport] ?? "") : ""
+            text: tab.vpn.phase === "connected" && tab.vpn.state.transport ? qsTr("Connected over %1").arg(tab.transports[tab.vpn.state.transport] ?? "") : ""
             color: Theme.secondary
             font.pixelSize: Theme.small
             Layout.fillWidth: true

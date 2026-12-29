@@ -268,3 +268,34 @@ TEST(Packet6, RefusalOfTcpAndUdp) {
   EXPECT_EQ(icmp[41], 4);
   EXPECT_TRUE(packet::refusal(icmp).empty());
 }
+
+TEST(Packet, OnlyAnIcmpErrorQuotesAPacket) {
+  const auto u = packet::build_udp_v4(A("10.66.0.2"), 5000, A("203.0.113.1"), 443, std::vector<std::uint8_t>(9));
+  auto error = packet::refusal_v4(u);
+  const auto quoted = packet::quoted_v4(error);
+  ASSERT_FALSE(quoted.empty());
+  EXPECT_EQ(packet::src_v4(quoted), A("10.66.0.2"));
+  const auto before = error;
+  ASSERT_TRUE(packet::set_src_v4(quoted, A("198.19.0.1")));
+  packet::renew_icmp_v4(error);
+  EXPECT_NE(error, before);
+  EXPECT_EQ(full_sum(std::span(error).subspan(20)), 0xffff);
+  auto plain = u;
+  EXPECT_TRUE(packet::quoted_v4(plain).empty());
+  auto echo = before;
+  echo[20] = 8;
+  EXPECT_TRUE(packet::quoted_v4(echo).empty());
+  for (std::size_t n = 0; n < 48; ++n) {
+    EXPECT_TRUE(packet::quoted_v4(std::span(error).first(n)).empty()) << n;
+  }
+}
+
+TEST(Packet, PortsAreNotReadFromLaterFragmentsOrPastTheEnd) {
+  auto u = packet::build_udp_v4(A("10.66.0.2"), 5000, A("203.0.113.1"), 443, std::vector<std::uint8_t>(9));
+  ASSERT_TRUE(packet::ports_v4(u));
+  EXPECT_EQ(packet::ports_v4(u)->dst, 443);
+  u[7] = 5;
+  ASSERT_TRUE(packet::ports_v4(u));
+  EXPECT_EQ(packet::ports_v4(u)->dst, 0);
+  EXPECT_FALSE(packet::ports_v4(std::span(u).first(19)));
+}

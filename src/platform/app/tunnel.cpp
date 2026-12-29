@@ -14,7 +14,9 @@
 #include "client/client.hpp"
 #include "client/connection/ws_client.hpp"
 #include "client/profile/profile.hpp"
+#include "client/servers/several_servers.hpp"
 #include "core/base/ranges.hpp"
+#include "kept_lists.hpp"
 #include "messages.hpp"
 #include "tunnel_setup.hpp"
 
@@ -355,15 +357,118 @@ roommate::app::TunnelChoices choices_from(const rm_options* options) {
   return c;
 }
 
+std::vector<std::string> texts(const char* const* list, std::size_t count) {
+  std::vector<std::string> out;
+  for (std::size_t i = 0; i < count; ++i) {
+    if (list[i] != nullptr) {
+      out.emplace_back(list[i]);
+    }
+  }
+  return out;
+}
+
+std::string status_json(const client::StatusInfo& s, std::string_view transport) {
+  Json j;
+  j.open('{').key("state").value(state_name(s.state));
+  j.key("address").value(s.address.value != 0 ? s.address.str() : "");
+  j.key("transport").value(transport);
+  j.key("error").value(s.error == core::Errc::ok ? "" : roommate::app::errc_text(s.error));
+  j.key("problem").value(client::close_text(s.closed, s.closed_detail)).key("attempt").num(s.attempt).close('}');
+  return j.text();
+}
+
+std::string catalog_json(const core::proto::CatalogReply& c) {
+  Json j;
+  j.open('{').key("version").value(c.version).key("services").open('[');
+  for (const auto& s : c.services) {
+    j.item().open('{').key("id").value(s.id).key("name").value(s.name).key("selected").boolean(s.selected).close('}');
+  }
+  j.close(']').close('}');
+  return j.text();
+}
+
+void log_line(const rm_callbacks& cb, const std::string& start, roommate::log::Level level, roommate::log::Event e,
+              std::span<const roommate::log::LogField> fields) {
+  if (cb.log != nullptr) {
+    cb.log(cb.context, static_cast<int>(level), (start + roommate::app::tunnel_log_line(e, fields)).c_str());
+  }
+}
+
+// One of the servers that are on.
+struct Used {
+  std::string id;
+  client::Profile profile;
+  bool takes_over = true;
+  bool reality = false;
+};
+
 }
 
 struct rm_tunnel {
   rm_callbacks cb{};
+  rm_server_callbacks server_cb{};
   std::shared_ptr<Flow> flow;
   std::shared_ptr<Watch> watch;
+  // One of these.
   std::unique_ptr<client::Client> client;
+  std::unique_ptr<client::SeveralServers> several;
   bool reality = false;
+  std::vector<Used> used;
+  roommate::app::KeptLists lists{{}};
+
+  std::optional<std::size_t> number(const char* id) const {
+    for (std::size_t i = 0; id != nullptr && i < used.size(); ++i) {
+      if (used[i].id == id) {
+        return i;
+      }
+    }
+    return std::nullopt;
+  }
+
+  void tell_status(std::size_t i, const client::StatusInfo& s) const {
+    if (server_cb.status != nullptr) {
+      const auto text = status_json(s, roommate::app::transport_name(s, used[i].reality));
+      server_cb.status(cb.context, used[i].id.c_str(), text.c_str());
+    }
+  }
+  void tell_list(std::size_t i, const core::proto::CatalogReply& list) const {
+    lists.write(used[i].id, list);
+    if (server_cb.catalog != nullptr) {
+      server_cb.catalog(cb.context, used[i].id.c_str(), catalog_json(list).c_str());
+    }
+  }
+  void tell_ways(std::size_t i, const core::proto::Ways& ways) const {
+    if (server_cb.ways != nullptr) {
+      if (const auto text = client::learned_ways(ways, used[i].profile)) {
+        server_cb.ways(cb.context, used[i].id.c_str(), text->c_str());
+      }
+    }
+  }
 };
+
+namespace {
+
+client::Platform platform_for(rm_tunnel& t) {
+  t.flow = std::make_shared<Flow>(t.cb);
+  t.watch = std::make_shared<Watch>();
+  client::Platform platform;
+  platform.flow = t.flow;
+  platform.network = std::make_shared<Network>(t.cb);
+  platform.watch = t.watch;
+  // No SocketProtect: the sockets of Apple's extension never go through its tunnel, and the Android app leaves
+  // itself out of its own.
+  return platform;
+}
+
+rm_tunnel* finished(std::unique_ptr<rm_tunnel> t, core::Errc failed, char** error) {
+  if (failed != core::Errc::ok) {
+    set(error, roommate::app::errc_text(failed));
+    return nullptr;
+  }
+  return t.release();
+}
+
+}
 
 extern "C" {
 
@@ -425,42 +530,20 @@ rm_tunnel* rm_tunnel_create(const char* profile_text, const rm_options* options,
 
   auto t = std::make_unique<rm_tunnel>();
   t->cb = callbacks;
-  t->flow = std::make_shared<Flow>(callbacks);
-  t->watch = std::make_shared<Watch>();
   t->reality = settings.reality.has_value();
-
-  client::Platform platform;
-  platform.flow = t->flow;
-  platform.network = std::make_shared<Network>(callbacks);
-  platform.watch = t->watch;
-  // No SocketProtect: the sockets of Apple's extension never go through its tunnel, and the Android app leaves
-  // itself out of its own.
+  auto platform = platform_for(*t);
 
   client::ClientCallbacks cb;
   auto* raw = t.get();
   cb.on_status = [raw](const client::StatusInfo& s) {
-    if (raw->cb.status == nullptr) {
-      return;
+    if (raw->cb.status != nullptr) {
+      raw->cb.status(raw->cb.context, status_json(s, roommate::app::transport_name(s, raw->reality)).c_str());
     }
-    Json j;
-    j.open('{').key("state").value(state_name(s.state));
-    j.key("address").value(s.address.value != 0 ? s.address.str() : "");
-    j.key("transport").value(roommate::app::transport_name(s, raw->reality));
-    j.key("error").value(s.error == core::Errc::ok ? "" : roommate::app::errc_text(s.error));
-    j.key("problem").value(client::close_text(s.closed, s.closed_detail)).key("attempt").num(s.attempt).close('}');
-    raw->cb.status(raw->cb.context, j.text().c_str());
   };
   cb.on_catalog = [raw](const core::proto::CatalogReply& c) {
-    if (raw->cb.catalog == nullptr) {
-      return;
+    if (raw->cb.catalog != nullptr) {
+      raw->cb.catalog(raw->cb.context, catalog_json(c).c_str());
     }
-    Json j;
-    j.open('{').key("version").value(c.version).key("services").open('[');
-    for (const auto& s : c.services) {
-      j.item().open('{').key("id").value(s.id).key("name").value(s.name).key("selected").boolean(s.selected).close('}');
-    }
-    j.close(']').close('}');
-    raw->cb.catalog(raw->cb.context, j.text().c_str());
   };
   cb.on_ways = [raw, used = *p](const core::proto::Ways& w) {
     if (raw->cb.ways != nullptr) {
@@ -470,32 +553,106 @@ rm_tunnel* rm_tunnel_create(const char* profile_text, const rm_options* options,
     }
   };
   cb.log = [raw](roommate::log::Level level, roommate::log::Event e, std::span<const roommate::log::LogField> fields) {
-    if (raw->cb.log != nullptr) {
-      raw->cb.log(raw->cb.context, static_cast<int>(level), roommate::app::tunnel_log_line(e, fields).c_str());
-    }
+    log_line(raw->cb, "", level, e, fields);
   };
 
   auto shaping = roommate::app::tunnel_shaping(*p, settings);
   auto c = client::Client::create(std::move(settings), std::move(platform), std::move(cb), shaping);
-  if (!c) {
-    set(error, roommate::app::errc_text(c.error()));
+  if (c) {
+    t->client = std::move(*c);
+  }
+  return finished(std::move(t), c ? core::Errc::ok : c.error(), error);
+}
+
+rm_tunnel* rm_tunnel_create_several(const rm_server* servers, size_t count, const char* lists_folder,
+                                    rm_callbacks callbacks, rm_server_callbacks server_callbacks, char** error) {
+  auto t = std::make_unique<rm_tunnel>();
+  t->cb = callbacks;
+  t->server_cb = server_callbacks;
+  t->lists = roommate::app::KeptLists(lists_folder != nullptr ? lists_folder : "");
+  std::vector<std::string> known;
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto& s = servers[i];
+    if (s.id == nullptr || !roommate::app::KeptLists::is_name(s.id) ||
+        std::find(known.begin(), known.end(), s.id) != known.end()) {
+      set(error, "a server has no name of its own");
+      return nullptr;
+    }
+    known.emplace_back(s.id);
+    if (s.on == 0) {
+      continue;
+    }
+    auto p = client::parse_profile(s.profile != nullptr ? s.profile : "");
+    if (!p) {
+      set(error, roommate::app::profile_error_text(p.error()));
+      return nullptr;
+    }
+    roommate::app::apply_choices(*p, choices_from(&s.options));
+    t->used.push_back({s.id, std::move(*p), s.takes_over != 0, false});
+  }
+  if (t->used.empty() || t->used.size() > RM_MOST_SERVERS) {
+    set(error, t->used.empty() ? "no server is on" : "too many servers are on");
     return nullptr;
   }
-  t->client = std::move(*c);
-  return t.release();
+  t->lists.forget_others(known);
+
+  std::vector<client::ServerSetup> setups;
+  for (auto& u : t->used) {
+    setups.push_back(roommate::app::server_setup(u.profile, u.takes_over, t->lists.read(u.id)));
+    u.reality = setups.back().settings.reality.has_value();
+  }
+  auto platform = platform_for(*t);
+  auto* raw = t.get();
+  const auto all_status = [raw](const client::StatusInfo& s, const char* transport) {
+    if (raw->cb.status != nullptr) {
+      raw->cb.status(raw->cb.context, status_json(s, transport).c_str());
+    }
+  };
+  if (setups.size() == 1) {
+    client::ClientCallbacks cb;
+    cb.on_status = [raw, all_status](const client::StatusInfo& s) {
+      raw->tell_status(0, s);
+      all_status(s, roommate::app::transport_name(s, raw->used[0].reality));
+    };
+    cb.on_catalog = [raw](const core::proto::CatalogReply& list) { raw->tell_list(0, list); };
+    cb.on_ways = [raw](const core::proto::Ways& ways) { raw->tell_ways(0, ways); };
+    cb.log = [raw](roommate::log::Level level, roommate::log::Event e, std::span<const roommate::log::LogField> f) {
+      log_line(raw->cb, "", level, e, f);
+    };
+    auto c = client::Client::create(std::move(setups[0].settings), std::move(platform), std::move(cb),
+                                    std::move(setups[0].shaping));
+    if (c) {
+      t->client = std::move(*c);
+    }
+    return finished(std::move(t), c ? core::Errc::ok : c.error(), error);
+  }
+  client::SeveralCallbacks cb;
+  cb.on_status = [all_status](const client::StatusInfo& s) { all_status(s, ""); };
+  cb.on_server = [raw](std::size_t i, const client::StatusInfo& s) { raw->tell_status(i, s); };
+  cb.on_list = [raw](std::size_t i, const core::proto::CatalogReply& list) { raw->tell_list(i, list); };
+  cb.on_ways = [raw](std::size_t i, const core::proto::Ways& ways) { raw->tell_ways(i, ways); };
+  cb.log = [raw](std::size_t i, roommate::log::Level level, roommate::log::Event e,
+                 std::span<const roommate::log::LogField> f) {
+    log_line(raw->cb, raw->used[i].profile.server() + ": ", level, e, f);
+  };
+  auto c = client::SeveralServers::create(std::move(setups), std::move(platform), std::move(cb));
+  if (c) {
+    t->several = std::move(*c);
+  }
+  return finished(std::move(t), c ? core::Errc::ok : c.error(), error);
 }
 
 int rm_tunnel_run(rm_tunnel* t) {
-  if (t == nullptr || !t->client) {
+  if (t == nullptr) {
     return static_cast<int>(core::Errc::unsupported);
   }
-  auto r = t->client->run();
+  auto r = t->several ? t->several->run() : t->client->run();
   return r ? 0 : static_cast<int>(r.error());
 }
 
 void rm_tunnel_stop(rm_tunnel* t) {
-  if (t != nullptr && t->client) {
-    t->client->stop();
+  if (t != nullptr) {
+    t->several ? t->several->stop() : t->client->stop();
   }
 }
 
@@ -506,16 +663,30 @@ void rm_tunnel_inbound(rm_tunnel* t, const rm_packet* packets, size_t count) {
 }
 
 void rm_tunnel_select(rm_tunnel* t, const char* const* services, size_t count) {
-  if (t == nullptr || !t->client) {
+  if (t != nullptr && t->client) {
+    t->client->select(texts(services, count));
+  }
+}
+
+void rm_tunnel_select_on(rm_tunnel* t, const char* server, const char* const* services, size_t count) {
+  if (const auto i = t != nullptr ? t->number(server) : std::nullopt) {
+    t->several ? t->several->select(*i, texts(services, count)) : t->client->select(texts(services, count));
+  }
+}
+
+void rm_tunnel_arrange(rm_tunnel* t, const char* const* servers, const int* takes_over, size_t count) {
+  if (t == nullptr || !t->several) {
     return;
   }
-  std::vector<std::string> v;
+  std::vector<std::size_t> sequence;
+  std::vector<bool> over(t->used.size(), true);
   for (std::size_t i = 0; i < count; ++i) {
-    if (services[i] != nullptr) {
-      v.emplace_back(services[i]);
+    if (const auto n = t->number(servers[i])) {
+      sequence.push_back(*n);
+      over[*n] = takes_over[i] != 0;
     }
   }
-  t->client->select(std::move(v));
+  t->several->arrange(std::move(sequence), std::move(over));  // ignored unless it names each one once
 }
 
 void rm_tunnel_network_changed(rm_tunnel* t) {
@@ -526,7 +697,7 @@ void rm_tunnel_network_changed(rm_tunnel* t) {
 
 void rm_tunnel_woke(rm_tunnel* t) {
   if (t != nullptr) {
-    t->client->woke();
+    t->several ? t->several->woke() : t->client->woke();
   }
 }
 

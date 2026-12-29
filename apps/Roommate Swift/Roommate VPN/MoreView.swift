@@ -5,9 +5,9 @@ import AppKit
 import UIKit
 #endif
 
-/// Everything besides the switch: connection, traffic, profile, diagnostics.
+/// Everything besides the switch: servers, connection, traffic, diagnostics.
 struct MoreView: View {
-    enum Page: String { case connection, traffic, profile, diagnostics }
+    enum Page: String { case servers, connection, traffic, diagnostics }
 
     /// The page to open at.
     init(page: Page? = nil) {
@@ -35,12 +35,12 @@ struct MoreView: View {
             TabView(selection: $page) {
                 ConnectionView().tabItem { Text("Connection") }.tag(Page.connection)
                 TrafficView().tabItem { Text("Traffic") }.tag(Page.traffic)
-                ProfileView().tabItem { Text("Profile") }.tag(Page.profile)
+                SavedServersView().tabItem { Text("Servers") }.tag(Page.servers)
                 DiagnosticsView().tabItem { Text("Diagnostics") }.tag(Page.diagnostics)
             }
             .padding([.horizontal, .top], 12)
             HStack {
-                Button(servers.isOperator ? "Servers…" : "Manage Your Own Server…") {
+                Button("Manage Your Own Server…") {
                     dismiss()
                     openWindow(id: "servers")
                 }
@@ -60,15 +60,15 @@ struct MoreView: View {
                 NavigationLink(value: Page.traffic) {
                     Label("Traffic", systemImage: "arrow.left.arrow.right")
                 }
-                NavigationLink(value: Page.profile) {
-                    Label("Profile", systemImage: "person.crop.circle")
+                NavigationLink(value: Page.servers) {
+                    Label("Servers", systemImage: "list.number")
                 }
                 NavigationLink(value: Page.diagnostics) {
                     Label("Diagnostics", systemImage: "stethoscope")
                 }
                 Section {
                     Button { showingServers = true } label: {
-                        Label(servers.isOperator ? "Servers" : "Manage Your Own Server", systemImage: "server.rack")
+                        Label("Manage Your Own Server", systemImage: "server.rack")
                     }
                 }
             }
@@ -86,7 +86,7 @@ struct MoreView: View {
                 switch p {
                 case .connection: ConnectionView().navigationTitle("Connection")
                 case .traffic: TrafficView().navigationTitle("Traffic")
-                case .profile: ProfileView().navigationTitle("Profile")
+                case .servers: SavedServersView().navigationTitle("Servers")
                 case .diagnostics: DiagnosticsView().navigationTitle("Diagnostics").padding()
                 }
             }
@@ -130,6 +130,7 @@ struct ConnectionView: View {
 
     var body: some View {
         Form {
+            ServerChoice()
             AskingSection()
             wayIn
             quic
@@ -234,15 +235,16 @@ struct TrafficView: View {
     var body: some View {
         let chosen = Set(tunnel.chosenServices)
         let shown = shown(chosen)
-        let choosing = tunnel.routing == .listed && !tunnel.services.isEmpty
+        let choosing = (tunnel.several || tunnel.routing == .listed) && !tunnel.services.isEmpty
         Group {
             #if os(macOS)
             // The services are in a List, which makes rows as they are scrolled to: a Form makes all of
             // them at once, seconds for a long list. The search stays in view above it.
             VStack(spacing: 0) {
                 Form {
+                    ServerChoice()
                     AskingSection()
-                    choice
+                    if tunnel.several { shared } else { choice }
                 }
                 .formStyle(.grouped)
                 .scrollDisabled(choosing)
@@ -261,8 +263,9 @@ struct TrafficView: View {
             }
             #else
             List {
+                ServerChoice()
                 AskingSection()
-                choice
+                if tunnel.several { shared } else { choice }
                 if choosing {
                     Section {
                         searchField
@@ -328,6 +331,18 @@ struct TrafficView: View {
         }
     }
 
+    /// With several servers there is nothing to choose but the services of each.
+    private var shared: some View {
+        Section {
+            Text(tunnel.summary?.offers?.everything == true
+                 ? "This server has no list of services: it carries every site that no server above it has."
+                 : tunnel.services.isEmpty
+                 ? "This server has not said yet which services it has."
+                 : "The services below go to this server, unless one above it in Servers has them too.")
+                .settingsFooter()
+        }
+    }
+
     private var choice: some View {
         Section {
             Picker("Send through Roommate", selection: Binding(
@@ -372,6 +387,21 @@ struct TrafficView: View {
     }
 
     private func set(_ ids: [String], _ on: Bool) { Task { await tunnel.setServices(ids, on: on) } }
+}
+
+/// Which server the settings below are about, when there are several.
+struct ServerChoice: View {
+    @EnvironmentObject private var tunnel: TunnelController
+
+    var body: some View {
+        if tunnel.servers.count > 1 {
+            Section {
+                Picker("Server", selection: Binding(get: { tunnel.selected?.id }, set: { tunnel.selectedID = $0 })) {
+                    ForEach(tunnel.servers) { Text(tunnel.name($0)).tag(Optional($0.id)) }
+                }
+            }
+        }
+    }
 }
 
 /// While the server has not said what it offers: that it is being asked, or why that did not work.
@@ -423,41 +453,98 @@ struct ProblemText: View {
     }
 }
 
-struct ProfileView: View {
+/// The servers the app uses, in the order that decides which one gets a site that several of them have.
+struct SavedServersView: View {
     @EnvironmentObject private var tunnel: TunnelController
     @EnvironmentObject private var servers: ServerManager
-    @State private var confirmingRemove = false
-    @State private var replacing = false
+    @State private var removing: SavedServer?
+    @State private var adding = false
 
     var body: some View {
-        Form {
-            if let s = tunnel.summary {
-                Section {
-                    LabeledContent("Server", value: s.port == 443 ? s.server : "\(s.server):\(s.port)")
-                }
+        List {
+            Section {
+                ForEach(tunnel.servers) { row($0) }
+                    .onMove { from, to in Task { await tunnel.move(from: from, to: to) } }
+            } footer: {
+                if tunnel.servers.count > 1 { footer }
             }
             Section {
-                Button("Replace with Another Profile…") { replacing = true }
-                Button("Remove Profile…", role: .destructive) { confirmingRemove = true }
+                Button("Add a Server…") { adding = true }
+            } footer: {
+                Text("A new link for a server that is here replaces its profile.").settingsFooter()
             }
         }
-        .formStyle(.grouped)
-        .sheet(isPresented: $replacing) {
+        .sheet(isPresented: $adding) {
             VStack {
                 ImportView()
-                Button("Cancel") { replacing = false }.padding(.top, 8)
+                Button("Cancel") { adding = false }.padding(.top, 8)
             }
             .padding(.vertical, 20)
             .frame(width: 340)
             .environmentObject(tunnel)
             .environmentObject(servers)
-            .whenChanged(tunnel.summary) { replacing = false }
+            .whenChanged(tunnel.servers.map(\.config.profile)) { adding = false }
         }
-        .confirmationDialog("Remove this profile?", isPresented: $confirmingRemove) {
-            Button("Remove", role: .destructive) { Task { await tunnel.removeProfile() } }
-        } message: {
-            Text("Roommate disconnects and forgets the profile. You need the import link or file to add it again.")
+        .confirmationDialog("Remove \(removing.map(tunnel.name) ?? "this server")?",
+                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            presenting: removing) { s in
+            Button("Remove", role: .destructive) { Task { await tunnel.remove(s.id) } }
+        } message: { _ in
+            Text("Roommate forgets the profile. You need the import link or file to add it again.")
         }
+    }
+
+    private var footer: some View {
+        Text("""
+             Drag to change the order. A site goes to the first server that has it; a site that none has goes directly. \
+             If that server is down, the next one that has the site takes over; if there is none, the site does not open.
+             """
+             + (tunnel.using.count == TunnelController.mostOn ? " At most \(TunnelController.mostOn) can be on." : ""))
+            .settingsFooter()
+    }
+
+    private func row(_ s: SavedServer) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(tunnel.name(s))
+                if let words = tunnel.words(s) {
+                    Text(words).font(.caption).foregroundStyle(.secondary)
+                }
+                if s.on, tunnel.several {
+                    if tunnel.unknown(s) {
+                        Text("Its services are not known until it has been reached once. Until then no site goes to it.")
+                            .font(.caption).foregroundStyle(Theme.busy).fixedSize(horizontal: false, vertical: true)
+                    } else if !s.takesOver {
+                        Text("Does not take over from others").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+            if tunnel.servers.count > 1 {
+                Toggle("On", isOn: Binding(get: { s.on }, set: { on in Task { await tunnel.setOn(s.id, on) } }))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .disabled(s.on ? !tunnel.several : tunnel.using.count >= TunnelController.mostOn)
+                    .help(s.on && !tunnel.several ? "At least one server stays on." : "")
+                    .accessibilityLabel("Use \(tunnel.name(s))")
+            }
+            Menu {
+                if tunnel.servers.count > 1 {
+                    Toggle("May Take Over from Others", isOn: Binding(
+                        get: { s.takesOver }, set: { over in Task { await tunnel.setTakesOver(s.id, over) } }))
+                    Divider()
+                }
+                Button("Remove…", role: .destructive) { removing = s }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("More for \(tunnel.name(s))")
+        }
+        .padding(.vertical, 2)
     }
 }
 
@@ -499,7 +586,7 @@ struct DiagnosticsView: View {
             }
             .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary))
             HStack {
-                if let s = tunnel.snapshot?.status, let t = s.transport, tunnel.phase == .connected {
+                if let s = tunnel.snapshot?.status, let t = s.transport, !t.isEmpty, tunnel.phase == .connected {
                     Text("Connected over \(Self.connection(t))").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -533,9 +620,10 @@ struct DiagnosticsView: View {
             "\(Self.system) \(ProcessInfo.processInfo.operatingSystemVersionString)",
             "State: \(tunnel.phase.words)",
         ]
-        report.append("Way in: \(tunnel.way.name)")
-        report.append("Connections travel as: \(tunnel.path.rawValue)")
-        if let t = tunnel.snapshot?.status.transport { report.append("Connected over: \(Self.connection(t))") }
+        for s in tunnel.using {
+            let over = tunnel.status(s).flatMap { $0.state == "connected" ? $0.transport : nil }
+            report.append("Server: \(tunnel.words(s) ?? "not used now")\(over.map { " over \(Self.connection($0))" } ?? "")")
+        }
         if let e = tunnel.snapshot?.status.error, !e.isEmpty { report.append("Last error: \(e)") }
         if let p = tunnel.problem ?? tunnel.ended?.text { report.append("Problem: \(p)") }
         report.append("")

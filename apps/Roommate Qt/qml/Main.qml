@@ -37,7 +37,7 @@ ApplicationWindow {
     function openImport() {
         if (hasProfile && !(pages.currentItem instanceof ImportPage)) {
             vpn.dismissError()
-            pages.push(replace)
+            pages.push(add)
         }
     }
 
@@ -73,14 +73,14 @@ ApplicationWindow {
         SettingsPage {
             vpn: window.vpn
             onClosed: pages.pop()
-            onReplaceRequested: window.openImport()
+            onAddRequested: window.openImport()
         }
     }
     Component {
-        id: replace
+        id: add
         ImportPage {
             vpn: window.vpn
-            replacing: true
+            another: true
             onCancelled: pages.pop()
             StackView.onRemoved: window.vpn.offeredLink = ""
         }

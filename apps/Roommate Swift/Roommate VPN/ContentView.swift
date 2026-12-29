@@ -39,7 +39,7 @@ struct ContentView: View {
             if let problem = tunnel.problem {
                 ConnectionProblem(text: problem) {
                     if let other = tunnel.otherWay {
-                        Button("Use \(other.name)") { Task { await tunnel.setWay(other) } }
+                        Button("Use \(other.name)") { Task { await tunnel.useOtherWay() } }
                     }
                     Button("Details") { more = More(page: .diagnostics) }
                 }
@@ -47,7 +47,7 @@ struct ContentView: View {
             } else if let ended = tunnel.ended {
                 ConnectionProblem(text: ended.text) {
                     if ended.login {
-                        Button("Replace Profile") { more = More(page: .profile) }
+                        Button("Replace Profile") { more = More(page: .servers) }
                     } else {
                         Button("Details") { more = More(page: .diagnostics) }
                     }
@@ -99,10 +99,15 @@ struct ContentView: View {
 
     private var detail: String {
         switch tunnel.phase {
+        case .connected where tunnel.several:
+            let all = tunnel.using.count, missing = tunnel.missing
+            return missing == 0 ? "Each site goes to the first of your \(all) servers that has it."
+                                : "\(missing) of your \(all) servers cannot be reached now. See Settings > Servers."
         case .connected:
-            return tunnel.routing == .full ? "All your traffic goes through Roommate." : "Your chosen services go through Roommate."
+            return tunnel.using.first.map(tunnel.routing) == .full ? "All your traffic goes through Roommate." : "Your chosen services go through Roommate."
         case .disconnected:
-            return tunnel.summary.map { "Ready for \($0.server)" } ?? ""
+            return tunnel.several ? "Ready for \(tunnel.using.count) servers"
+                                  : tunnel.using.first.map { "Ready for \(tunnel.name($0))" } ?? ""
         default:
             return ""
         }

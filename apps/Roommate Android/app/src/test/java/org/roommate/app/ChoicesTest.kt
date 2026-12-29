@@ -48,3 +48,44 @@ class ChoicesTest {
         assertEquals(false, choices(Config("p", way = Way.REALITY)).offersQuic)
     }
 }
+
+/** The rules that keep the servers in use from becoming none, or others than the user thinks. */
+class ServersTest {
+    private fun server(id: String, on: Boolean = true) = Server(
+        id, Choices(Config(id), Summary(id, 443, Way.REALITY, Way.entries, Routing.LISTED, Path.STREAMS, true, emptyList(), null)), on,
+    )
+    private fun ids(s: Servers?) = s?.all?.map { it.id }
+
+    @Test fun `the last server stays on`() {
+        val s = Servers(listOf(server("a"), server("b", on = false)))
+        assertNull(s.switched("a", false))
+        assertEquals(listOf("a", "b"), s.switched("b", true)?.using?.map { it.id })
+        assertNull(s.switched("b", true)?.switched("a", false)?.switched("b", false))
+        assertEquals(listOf("b"), s.without("a")?.using?.map { it.id })
+        assertNull(s.without("a")?.without("b"))
+    }
+
+    @Test fun `no more servers are on than the client takes`() {
+        val full = Servers((1..Servers.MOST_ON).map { server("$it") })
+        val more = full.adding(server("new")) { false }
+        assertEquals(false, more.selected.on)
+        assertNull(more.switched("new", true))
+    }
+
+    @Test fun `a server at the end does not move further`() {
+        val s = Servers(listOf(server("a"), server("b")))
+        assertNull(s.moved("a", -1))
+        assertNull(s.moved("b", 1))
+        assertNull(s.moved("gone", 1))
+        assertEquals(listOf("b", "a"), ids(s.moved("a", 1)))
+    }
+
+    @Test fun `a new profile for a server that is there does not make a second one`() {
+        val s = Servers(listOf(server("a").copy(takesOver = false), server("b")))
+        val again = s.adding(server("new")) { it.id == "a" }
+        assertEquals(listOf("a", "b"), ids(again))
+        assertEquals("new", again.all[0].choices.config.profile)
+        assertEquals(false, again.all[0].takesOver)
+        assertEquals("a", again.selected.id)
+    }
+}

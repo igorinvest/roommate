@@ -52,6 +52,7 @@ See [Roommate for macOS and iOS](apps/Roommate%20Swift/README.md).
 |---|---|
 | Set up and run a server | [Server](docs/server.md) |
 | Look up a setting, or choose which services go through the VPN | [Settings](docs/configuration.md) |
+| Use several servers in one app | [Several servers](docs/several-servers.md) |
 | Compare the ways to connect | [Ways in, compared](WAYS-IN.md) |
 | Build the app for macOS, iPhone and iPad | [Roommate for macOS and iOS](apps/Roommate%20Swift/README.md) |
 | Build the app for Android | [Roommate for Android](apps/Roommate%20Android/README.md) |

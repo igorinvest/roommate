@@ -215,7 +215,7 @@ private:
 // ---- A tunnel and who listens to it
 
 struct Methods {
-  jmethodID apply_network, status, catalog, ways, log, system_dns;
+  jmethodID apply_network, status, catalog, ways, server_status, server_catalog, server_ways, log, system_dns;
 };
 Methods methods;
 
@@ -245,6 +245,16 @@ void tell(void* context, jmethodID method, const char* text) {
   s.env->CallVoidMethod(s.listener, method, bytes);
   threw(s.env);
   s.env->DeleteLocalRef(bytes);
+}
+
+void tell(void* context, jmethodID method, const char* server, const char* text) {
+  auto& s = session(context);
+  const auto id = bytes_of(s.env, server);
+  const auto bytes = bytes_of(s.env, text);
+  s.env->CallVoidMethod(s.listener, method, id, bytes);
+  threw(s.env);
+  s.env->DeleteLocalRef(bytes);
+  s.env->DeleteLocalRef(id);
 }
 
 rm_callbacks callbacks_for(Session& s) {
@@ -291,6 +301,43 @@ rm_callbacks callbacks_for(Session& s) {
 
 // ---- What Kotlin calls
 
+// The options in the order of Native.create; they point into this.
+class Options {
+public:
+  Options(JNIEnv* env, jint routing, jint path, jboolean quic, jbyteArray way, jbyteArray ways, jobjectArray services)
+      : way_(text_of(env, way)), ways_(text_of(env, ways)), services_(env, services) {
+    c.routing = static_cast<rm_routing>(routing);
+    c.path = static_cast<rm_path>(path);
+    c.no_quic = quic ? 0 : 1;
+    c.way = way_.c_str();
+    c.ways = ways_.c_str();
+    c.has_services = services != nullptr ? 1 : 0;
+    c.services = services_.data();
+    c.service_count = services_.size();
+  }
+  Options(const Options&) = delete;
+
+  rm_options c{};
+
+private:
+  std::string way_;
+  std::string ways_;
+  Texts services_;
+};
+
+// Finishes the session, or throws what is wrong.
+jlong started(JNIEnv* env, std::unique_ptr<Session> s, char* error, jobject listener) {
+  if (s->tunnel == nullptr) {
+    // Our own words, in plain ASCII.
+    env->ThrowNew(env->FindClass("java/lang/IllegalArgumentException"),
+                  error != nullptr ? error : "The profile is not valid.");
+    rm_string_free(error);
+    return 0;
+  }
+  s->listener = env->NewGlobalRef(listener);
+  return reinterpret_cast<jlong>(s.release());
+}
+
 jobjectArray check_profile(JNIEnv* env, jobject, jbyteArray profile, jbyteArray ways) {
   const auto known = text_of(env, ways);
   char* summary = nullptr;
@@ -306,33 +353,58 @@ jobjectArray profile_from_link(JNIEnv* env, jobject, jbyteArray link) {
 
 jlong create_tunnel(JNIEnv* env, jobject, jbyteArray profile, jint routing, jint path, jboolean quic, jbyteArray way,
                     jbyteArray ways, jobjectArray services, jint ask_seconds, jobject listener) {
-  const auto chosen_way = text_of(env, way);
-  const auto known_ways = text_of(env, ways);
-  const Texts chosen(env, services);
-  rm_options options{};
-  options.routing = static_cast<rm_routing>(routing);
-  options.path = static_cast<rm_path>(path);
-  options.no_quic = quic ? 0 : 1;
-  options.way = chosen_way.c_str();
-  options.ways = known_ways.c_str();
-  options.has_services = services != nullptr ? 1 : 0;
-  options.services = chosen.data();
-  options.service_count = chosen.size();
-  options.ask_seconds = static_cast<unsigned>(ask_seconds);
+  Options options(env, routing, path, quic, way, ways, services);
+  options.c.ask_seconds = static_cast<unsigned>(ask_seconds);
 
   auto s = std::make_unique<Session>();
   s->interface = std::make_unique<Interface>(s->tunnel);
   char* error = nullptr;
-  s->tunnel = rm_tunnel_create(text_of(env, profile).c_str(), &options, callbacks_for(*s), &error);
-  if (s->tunnel == nullptr) {
-    // Our own words, in plain ASCII.
-    env->ThrowNew(env->FindClass("java/lang/IllegalArgumentException"),
-                  error != nullptr ? error : "The profile is not valid.");
-    rm_string_free(error);
-    return 0;
+  s->tunnel = rm_tunnel_create(text_of(env, profile).c_str(), &options.c, callbacks_for(*s), &error);
+  return started(env, std::move(s), error, listener);
+}
+
+// `servers`: objects of Native.Server.
+jlong create_several(JNIEnv* env, jobject, jobjectArray servers, jbyteArray folder, jobject listener) {
+  const auto count = env->GetArrayLength(servers);
+  std::vector<std::string> ids;
+  std::vector<std::string> profiles;
+  std::vector<std::unique_ptr<Options>> options;
+  std::vector<rm_server> list;
+  const auto type = env->FindClass("org/roommate/app/Native$Server");
+  const auto field = [&](const char* name, const char* signature) { return env->GetFieldID(type, name, signature); };
+  for (jsize i = 0; i < count; ++i) {
+    const auto it = env->GetObjectArrayElement(servers, i);
+    const auto bytes = [&](const char* name) {
+      return static_cast<jbyteArray>(env->GetObjectField(it, field(name, "[B")));
+    };
+    ids.push_back(text_of(env, bytes("id")));
+    profiles.push_back(text_of(env, bytes("profile")));
+    options.push_back(std::make_unique<Options>(
+        env, env->GetIntField(it, field("routing", "I")), env->GetIntField(it, field("path", "I")),
+        env->GetBooleanField(it, field("quic", "Z")), bytes("way"), bytes("ways"),
+        static_cast<jobjectArray>(env->GetObjectField(it, field("services", "[[B")))));
+    list.push_back({.id = nullptr,
+                    .profile = nullptr,
+                    .options = options.back()->c,
+                    .on = env->GetBooleanField(it, field("on", "Z")),
+                    .takes_over = env->GetBooleanField(it, field("takesOver", "Z"))});
+    env->DeleteLocalRef(it);
   }
-  s->listener = env->NewGlobalRef(listener);
-  return reinterpret_cast<jlong>(s.release());
+  for (std::size_t i = 0; i < list.size(); ++i) {
+    list[i].id = ids[i].c_str();
+    list[i].profile = profiles[i].c_str();
+  }
+  rm_server_callbacks cb{};
+  cb.status = [](void* c, const char* server, const char* json) { tell(c, methods.server_status, server, json); };
+  cb.catalog = [](void* c, const char* server, const char* json) { tell(c, methods.server_catalog, server, json); };
+  cb.ways = [](void* c, const char* server, const char* text) { tell(c, methods.server_ways, server, text); };
+
+  auto s = std::make_unique<Session>();
+  s->interface = std::make_unique<Interface>(s->tunnel);
+  char* error = nullptr;
+  s->tunnel =
+      rm_tunnel_create_several(list.data(), list.size(), text_of(env, folder).c_str(), callbacks_for(*s), cb, &error);
+  return started(env, std::move(s), error, listener);
 }
 
 jint run_tunnel(JNIEnv* env, jobject, jlong handle) {
@@ -343,9 +415,17 @@ jint run_tunnel(JNIEnv* env, jobject, jlong handle) {
 
 void stop_tunnel(JNIEnv*, jobject, jlong handle) { rm_tunnel_stop(session(handle).tunnel); }
 
-void select_services(JNIEnv* env, jobject, jlong handle, jobjectArray services) {
+void select_services(JNIEnv* env, jobject, jlong handle, jbyteArray server, jobjectArray services) {
   const Texts chosen(env, services);
-  rm_tunnel_select(session(handle).tunnel, chosen.data(), chosen.size());
+  rm_tunnel_select_on(session(handle).tunnel, text_of(env, server).c_str(), chosen.data(), chosen.size());
+}
+
+void arrange(JNIEnv* env, jobject, jlong handle, jobjectArray servers, jbooleanArray takes_over) {
+  const Texts order(env, servers);
+  std::vector<jboolean> over(order.size());
+  env->GetBooleanArrayRegion(takes_over, 0, static_cast<jsize>(over.size()), over.data());
+  const std::vector<int> flags(over.begin(), over.end());
+  rm_tunnel_arrange(session(handle).tunnel, order.data(), flags.data(), order.size());
 }
 
 void network_changed(JNIEnv*, jobject, jlong handle) { rm_tunnel_network_changed(session(handle).tunnel); }
@@ -387,15 +467,21 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
              .status = env->GetMethodID(listener, "status", "([B)V"),
              .catalog = env->GetMethodID(listener, "catalog", "([B)V"),
              .ways = env->GetMethodID(listener, "ways", "([B)V"),
+             .server_status = env->GetMethodID(listener, "serverStatus", "([B[B)V"),
+             .server_catalog = env->GetMethodID(listener, "serverCatalog", "([B[B)V"),
+             .server_ways = env->GetMethodID(listener, "serverWays", "([B[B)V"),
              .log = env->GetMethodID(listener, "log", "(I[B)V"),
              .system_dns = env->GetMethodID(listener, "systemDns", "()[I")};
   const JNINativeMethod functions[] = {
       method("check", "([B[B)[[B", check_profile),
       method("profileFromLink", "([B)[[B", profile_from_link),
       method("create", "([BIIZ[B[B[[BILorg/roommate/app/Native$Listener;)J", create_tunnel),
+      method("createSeveral", "([Lorg/roommate/app/Native$Server;[BLorg/roommate/app/Native$Listener;)J",
+             create_several),
       method("run", "(J)I", run_tunnel),
       method("stop", "(J)V", stop_tunnel),
-      method("select", "(J[[B)V", select_services),
+      method("select", "(J[B[[B)V", select_services),
+      method("arrange", "(J[[B[Z)V", arrange),
       method("networkChanged", "(J)V", network_changed),
       method("woke", "(J)V", woke),
       method("free", "(J)V", free_tunnel),

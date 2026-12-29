@@ -97,6 +97,39 @@ char* rm_import_link_parse(const char* link, char** error);
 
 // Creates a tunnel. Returns NULL and sets *error when the profile is not valid.
 rm_tunnel* rm_tunnel_create(const char* profile_text, const rm_options* options, rm_callbacks callbacks, char** error);
+
+// One of the servers the user added.
+typedef struct {
+  // What the app calls it: letters, digits and "-", at most 64.
+  const char* id;
+  const char* profile;
+  rm_options options;  // ask_seconds is not used here
+  // Zero: it is not used now. What is kept about it stays.
+  int on;
+  // Non-zero: it may carry the sites of a server that is down, when it has them too.
+  int takes_over;
+} rm_server;
+
+// As in rm_callbacks, about one server. Any of them may be NULL.
+typedef struct {
+  void (*status)(void* context, const char* server, const char* status_json);
+  void (*catalog)(void* context, const char* server, const char* catalog_json);
+  void (*ways)(void* context, const char* server, const char* ways);
+} rm_server_callbacks;
+
+// Creates a tunnel that uses all servers that are on, at most RM_MOST_SERVERS. Each site goes to the first one in this
+// order that has it in its list (src/client/servers/order.hpp). With one server it is the same as rm_tunnel_create.
+//
+// `lists_folder`: where to keep the lists of the servers between runs, one file each, for the times when a server
+// cannot be reached; those of servers that are not named here are deleted. NULL keeps none.
+//
+// callbacks.status is about all of them: connected as soon as one is; with several, its transport and problem are
+// empty. callbacks.catalog and callbacks.ways are not called. All get callbacks.context.
+//
+// With several, options.routing is not used: a server gives its list, or carries everything.
+#define RM_MOST_SERVERS 5
+rm_tunnel* rm_tunnel_create_several(const rm_server* servers, size_t count, const char* lists_folder,
+                                    rm_callbacks callbacks, rm_server_callbacks server_callbacks, char** error);
 // Runs until rm_tunnel_stop, a fatal error, or the server gives up. Returns 0 or an error code.
 int rm_tunnel_run(rm_tunnel* tunnel);
 void rm_tunnel_stop(rm_tunnel* tunnel);
@@ -104,6 +137,10 @@ void rm_tunnel_stop(rm_tunnel* tunnel);
 void rm_tunnel_inbound(rm_tunnel* tunnel, const rm_packet* packets, size_t count);
 // Changes the chosen services while connected (listed routing).
 void rm_tunnel_select(rm_tunnel* tunnel, const char* const* services, size_t count);
+// The same for one server of rm_tunnel_create_several.
+void rm_tunnel_select_on(rm_tunnel* tunnel, const char* server, const char* const* services, size_t count);
+// A new order of the servers that are on, the first one first, and whether each takes over.
+void rm_tunnel_arrange(rm_tunnel* tunnel, const char* const* servers, const int* takes_over, size_t count);
 // The system's network changed (NWPathMonitor, or the provider's defaultPath observer).
 void rm_tunnel_network_changed(rm_tunnel* tunnel);
 // The device woke up (the provider's wake()): the connection may have died meanwhile.

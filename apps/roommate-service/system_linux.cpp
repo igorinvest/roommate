@@ -29,14 +29,14 @@ NetworkLock::~NetworkLock() {
   }
 }
 
-client::Platform tunnel_platform(const std::filesystem::path& state, bool only_ask) {
+NetworkParts network_parts(const std::filesystem::path& state, std::size_t servers) {
   const auto changes = std::make_shared<platform::StateFile>(state);
-  client::Platform out;
-  out.packets = std::make_shared<platform::lnx::ClientPacketIO>(interface_name);
-  out.network = std::make_shared<platform::lnx::ClientNetwork>(changes);
-  out.watch = std::make_shared<platform::lnx::ClientNetWatch>();
-  if (!only_ask) {
-    out.protect = std::make_shared<platform::lnx::ClientProtect>(changes);
+  NetworkParts out;
+  out.platform.packets = std::make_shared<platform::lnx::ClientPacketIO>(interface_name);
+  out.platform.network = std::make_shared<platform::lnx::ClientNetwork>(changes);
+  out.platform.watch = std::make_shared<platform::lnx::ClientNetWatch>();
+  for (std::size_t i = 0; i < servers; ++i) {
+    out.protect.push_back(std::make_shared<platform::lnx::ClientProtect>(changes));
   }
   return out;
 }

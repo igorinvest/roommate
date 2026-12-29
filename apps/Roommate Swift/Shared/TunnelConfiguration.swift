@@ -2,8 +2,32 @@ import Foundation
 import RoommateCore
 
 /// What the app saves in the VPN configuration (NETunnelProviderProtocol.providerConfiguration)
-/// and the tunnel extension reads when the system starts it: the profile (who the user is), what the
-/// server said it offers, and the user's choices. Shared by both targets.
+/// and the tunnel extension reads when the system starts it: the user's servers, in the order that decides
+/// which one gets a site that several of them have. Shared by both targets.
+nonisolated struct SavedServer: Equatable, Identifiable, Sendable {
+    /// What the core calls it, too.
+    var id = UUID().uuidString
+    var on = true
+    /// May carry the sites of a server that is down, when it has them too.
+    var takesOver = true
+    var config: TunnelConfiguration
+
+    static func all(in provider: [String: Any]?) -> [SavedServer] {
+        (provider?["servers"] as? [[String: Any]] ?? []).compactMap { entry in
+            guard let id = entry["id"] as? String, let config = TunnelConfiguration(provider: entry) else { return nil }
+            return SavedServer(id: id, on: entry["on"] as? Bool ?? true, takesOver: entry["takes_over"] as? Bool ?? true,
+                               config: config)
+        }
+    }
+
+    static func provider(_ servers: [SavedServer]) -> [String: Any] {
+        ["servers": servers.map { s in
+            s.config.provider.merging(["id": s.id, "on": s.on, "takes_over": s.takesOver]) { $1 }
+        }]
+    }
+}
+
+/// One server: the profile (who the user is), what the server said it offers, and the user's choices.
 nonisolated struct TunnelConfiguration: Equatable, Sendable {
     enum Routing: String, Sendable { case listed, full }
     /// How TCP connections travel: each as its own stream, or as packets in the tunnel.
@@ -78,9 +102,17 @@ nonisolated struct ServiceCatalog: Codable, Equatable, Sendable {
 /// A request from the app to the running tunnel (NETunnelProviderSession.sendProviderMessage).
 /// The answer is a TunnelSnapshot as JSON.
 nonisolated struct TunnelMessage: Codable, Sendable {
-    enum Command: String, Codable, Sendable { case status, select }
+    /// `select`: the services of a server. `arrange`: a new order of the servers that are on.
+    enum Command: String, Codable, Sendable { case status, select, arrange }
     var command: Command
+    var server: String?
     var services: [String]?
+    var order: [Place]?
+
+    struct Place: Codable, Sendable {
+        var server: String
+        var takesOver: Bool
+    }
 }
 
 /// Why the tunnel ended by itself, as the error the system keeps for the app. An NSError with its words
@@ -99,7 +131,7 @@ nonisolated enum TunnelEnd {
     }
 }
 
-/// The tunnel's answer: its last status, the server's catalog and ways in, and recent log lines.
+/// The tunnel's answer: its last status, what it knows about each server that is on, and recent log lines.
 nonisolated struct TunnelSnapshot: Decodable, Sendable {
     struct Status: Decodable, Sendable {
         var state: String?
@@ -110,9 +142,13 @@ nonisolated struct TunnelSnapshot: Decodable, Sendable {
         var problem: String?
         var attempt: Int?
     }
+    struct Server: Decodable, Sendable {
+        var status: Status?
+        var catalog: ServiceCatalog?
+        var ways: String?
+    }
     var status: Status
-    var catalog: ServiceCatalog?
-    var ways: String?
+    var servers: [String: Server]
     var log: [String]
 }
 
@@ -149,6 +185,22 @@ nonisolated extension TunnelConfiguration {
             }
         }
     }
+}
+
+/// Calls body with the servers as the core takes them, valid during the call.
+nonisolated func withCServers<R>(_ servers: [SavedServer], _ body: (UnsafePointer<rm_server>?, Int) -> R) -> R {
+    func add(_ rest: ArraySlice<SavedServer>, _ done: [rm_server]) -> R {
+        guard let s = rest.first else { return done.withUnsafeBufferPointer { body($0.baseAddress, $0.count) } }
+        return s.id.withCString { id in
+            s.config.profile.withCString { profile in
+                s.config.withOptions { options in
+                    add(rest.dropFirst(), done + [rm_server(id: id, profile: profile, options: options.pointee,
+                                                            on: s.on ? 1 : 0, takes_over: s.takesOver ? 1 : 0)])
+                }
+            }
+        }
+    }
+    return add(servers[...], [])
 }
 
 nonisolated func withCStrings<R>(_ strings: [String], _ body: (UnsafePointer<UnsafePointer<CChar>?>?) -> R) -> R {

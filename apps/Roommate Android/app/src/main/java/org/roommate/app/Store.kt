@@ -10,14 +10,15 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.util.UUID
 
 /** The saved configuration, in the app's own folder, which other apps cannot read and backups leave out. */
 object Store {
     private lateinit var file: AtomicFile
-    private val current = MutableStateFlow<Choices?>(null)
+    private val current = MutableStateFlow<Servers?>(null)
 
     /** Null without a profile. */
-    val choices: StateFlow<Choices?> = current
+    val servers: StateFlow<Servers?> = current
     /** The saved profile could not be read. */
     var broken = false
         private set
@@ -25,7 +26,8 @@ object Store {
     fun open(context: Context) {
         file = AtomicFile(File(context.noBackupFilesDir, "config.json"))
         current.value = try {
-            read(JSONObject(file.readFully().decodeToString())).let { Choices(it, Core.check(it.profile, it.ways)) }
+            val saved = JSONObject(file.readFully().decodeToString()).getJSONArray("servers")
+            (0 until saved.length()).map { server(saved.getJSONObject(it)) }.ifEmpty { null }?.let(::Servers)
         } catch (e: FileNotFoundException) {
             null
         } catch (e: Exception) {
@@ -35,23 +37,38 @@ object Store {
         }
     }
 
-    /** Checks and saves a new profile. Choices made for an earlier one are gone. */
+    /** Checks and adds a new profile. For a server that is there it replaces the old one, and the choices made for it. */
     @Synchronized
-    fun import(input: String) = set(Config(Core.profile(input)))
+    fun import(input: String) {
+        val config = Config(Core.profile(input))
+        val new = Server(UUID.randomUUID().toString(), Choices(config, Core.check(config.profile)))
+        fun Summary.isNew() = server == new.choices.summary.server && port == new.choices.summary.port
+        // By its address in the profile, or by one the server told about.
+        save(current.value?.adding(new) { it.choices.summary.isNew() || Core.check(it.choices.config.profile).isNew() }
+            ?: Servers(listOf(new)))
+    }
 
-    /** Saves what `change` makes of the configuration; null from it, or without a profile, changes nothing. */
+    /** Saves what `change` makes of the servers; null from it, or without a profile, changes nothing. */
     @Synchronized
-    fun update(change: (Choices) -> Config?): Boolean {
+    fun change(change: (Servers) -> Servers?): Boolean {
         val before = current.value ?: return false
         val after = change(before) ?: return false
-        if (after == before.config) return false
-        set(after)
+        if (after == before) return false
+        // Which one the settings are about is not saved.
+        if (after.all == before.all) current.value = after else save(after)
         return true
     }
 
-    /** Keeps what the server said, if the answer is about this profile. */
-    fun learn(offer: Offer, profile: String) {
-        update { now ->
+    /** The same for the configuration of one server; without an id, of the selected one. */
+    fun update(id: String? = null, change: (Choices) -> Config?): Boolean = change { now ->
+        val s = if (id == null) now.selected else now.all.firstOrNull { it.id == id }
+        val config = s?.let { change(it.choices) }
+        if (config == null) null else now.with(s.id) { it.copy(choices = Choices(config, Core.check(config.profile, config.ways))) }
+    }
+
+    /** Keeps what a server said, if the answer is about this profile. */
+    fun learn(id: String, offer: Offer, profile: String) {
+        update(id) { now ->
             if (now.config.profile != profile) return@update null
             var c = now.config
             if (offer.ways != null && offer.ways != c.ways && runCatching { Core.check(profile, offer.ways) }.isSuccess) {
@@ -68,17 +85,22 @@ object Store {
         current.value = null
     }
 
-    private fun set(c: Config) {
-        val summary = Core.check(c.profile, c.ways)
+    private fun save(new: Servers) {
+        val list = JSONArray(new.all.map { json(it.choices.config).put("id", it.id).put("on", it.on).put("takes_over", it.takesOver) })
         val out = file.startWrite()
         try {
-            out.write(json(c).toString().encodeToByteArray())
+            out.write(JSONObject().put("servers", list).toString().encodeToByteArray())
             file.finishWrite(out)
         } catch (e: IOException) {
             file.failWrite(out)
             throw CoreException("The settings could not be saved: ${e.message}")
         }
-        current.value = Choices(c, summary)
+        current.value = new
+    }
+
+    private fun server(j: JSONObject): Server {
+        val config = read(j)
+        return Server(j.getString("id"), Choices(config, Core.check(config.profile, config.ways)), j.getBoolean("on"), j.getBoolean("takes_over"))
     }
 
     private fun json(c: Config) = JSONObject().apply {

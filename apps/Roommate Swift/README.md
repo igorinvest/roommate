@@ -49,7 +49,8 @@ xcodebuild -project "Roommate VPN.xcodeproj" -scheme "Roommate VPN" -destination
 
 **Send through Roommate** sets whether everything goes through the VPN or only chosen services.
 **Connection** shows the ways in that the server offers. If one does not work on your network, try
-another.
+another. In **Servers** you can add more servers and use
+[several at once](../../docs/several-servers.md).
 
 ## Layout
 

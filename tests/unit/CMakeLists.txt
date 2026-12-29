@@ -10,7 +10,8 @@ if(NOT TARGET roommated_lib)
 endif()
 if(NOT TARGET roommate::client)
   list(REMOVE_ITEM ROOMMATE_UNIT_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/client_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/dns_intercept_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/profile_test.cpp
-       ${CMAKE_CURRENT_SOURCE_DIR}/dns_relay_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/stream_stack_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/flow_bridge_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/ws_client_test.cpp)
+       ${CMAKE_CURRENT_SOURCE_DIR}/dns_relay_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/stream_stack_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/flow_bridge_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/ws_client_test.cpp
+       ${CMAKE_CURRENT_SOURCE_DIR}/servers_test.cpp)
 endif()
 if(NOT TARGET roommate::platform_macos)
   list(REMOVE_ITEM ROOMMATE_UNIT_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/macos_platform_test.cpp)

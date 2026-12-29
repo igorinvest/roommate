@@ -31,7 +31,7 @@ flowchart TD
 | Folder | What is in it |
 |---|---|
 | `src/server` | Ways in (`fronts`), signing in and sessions (`sessions`), what clients may reach (`policy`), names in listed mode (`dns`) |
-| `src/client` | Connecting (`connection`), TCP streams (`streams`), names on the device (`dns`) |
+| `src/client` | Connecting (`connection`), TCP streams (`streams`), names on the device (`dns`), using several servers at once (`servers`) |
 | `src/core` | What both sides need: messages, encryption, HTTP/2, QUIC |
 | `src/manager` | Managing servers from the app |
 | `src/admin` | The answers of `roommated … --json`, for the server and the manager |

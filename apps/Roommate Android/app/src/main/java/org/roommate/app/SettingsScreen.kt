@@ -58,15 +58,16 @@ import kotlinx.coroutines.withContext
 
 /** `direct`: opened from the first screen, so "back" goes there. */
 enum class Page(val title: String, val direct: Boolean = false) {
-    LIST("Settings"), CONNECTION("Connection"), TRAFFIC("Traffic"), PROFILE("Profile"), DIAGNOSTICS("Diagnostics"),
-    PROFILE_ONLY("Profile", true), DIAGNOSTICS_ONLY("Diagnostics", true),
+    LIST("Settings"), SERVERS("Servers"), CONNECTION("Connection"), TRAFFIC("Traffic"), DIAGNOSTICS("Diagnostics"),
+    SERVERS_ONLY("Servers", true), DIAGNOSTICS_ONLY("Diagnostics", true),
 }
 
 @Composable
 fun SettingsScreen(model: Model, page: Page, back: () -> Unit, open: (Page) -> Unit) {
-    val choices by Store.choices.collectAsState()
+    val servers by Store.servers.collectAsState()
     val now by RoommateVpnService.now.collectAsState()
-    val c = choices ?: return LaunchedEffect(Unit) { back() }
+    val all = servers ?: return LaunchedEffect(Unit) { back() }
+    val c = all.selected.choices
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(back) { Icon(painterResource(R.drawable.back), "Back") }
@@ -78,10 +79,10 @@ fun SettingsScreen(model: Model, page: Page, back: () -> Unit, open: (Page) -> U
         }
         when (page) {
             Page.LIST -> ListPage(open)
-            Page.CONNECTION -> ConnectionPage(model, c, now)
-            Page.TRAFFIC -> TrafficPage(model, c, now)
-            Page.PROFILE, Page.PROFILE_ONLY -> ProfilePage(model, c, back)
-            Page.DIAGNOSTICS, Page.DIAGNOSTICS_ONLY -> DiagnosticsPage(c, now)
+            Page.CONNECTION -> ConnectionPage(model, all, c, now)
+            Page.TRAFFIC -> TrafficPage(model, all, c, now)
+            Page.SERVERS, Page.SERVERS_ONLY -> ServersPage(model, all, now)
+            Page.DIAGNOSTICS, Page.DIAGNOSTICS_ONLY -> DiagnosticsPage(all, now)
         }
     }
 }
@@ -95,9 +96,9 @@ private fun Scrolling(content: @Composable () -> Unit) = Column(
 private fun ListPage(open: (Page) -> Unit) = Scrolling {
     val context = LocalContext.current
     Card {
-        LinkRow("Connection", "How this device reaches the server") { open(Page.CONNECTION) }
+        LinkRow("Servers", "Add, remove or order them") { open(Page.SERVERS) }
+        LinkRow("Connection", "How this device reaches a server") { open(Page.CONNECTION) }
         LinkRow("Traffic", "What goes through Roommate") { open(Page.TRAFFIC) }
-        LinkRow("Profile", "Replace or remove it") { open(Page.PROFILE) }
         LinkRow("Diagnostics", "What happened during the connection") { open(Page.DIAGNOSTICS) }
     }
     Card("Android can keep Roommate connected, also after a restart. Tap the gear next to Roommate, then turn on Always-on VPN.") {
@@ -112,6 +113,16 @@ private fun LinkRow(title: String, detail: String, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text(title, style = MaterialTheme.typography.bodyLarge)
         Note(detail)
+    }
+}
+
+/** Which server the settings below are about, when there are several. */
+@Composable
+private fun ServerChoice(model: Model, all: Servers) {
+    if (all.all.size < 2) return
+    Card {
+        Text("Server", inset, style = MaterialTheme.typography.labelLarge)
+        for (s in all.all) ChoiceRow(s.name, selected = s.id == all.selected.id) { model.select(s.id) }
     }
 }
 
@@ -139,12 +150,13 @@ private val inset = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
 
 /** Every kind is listed; one the server does not have says so when picked, and the choice stays as it was. */
 @Composable
-private fun ConnectionPage(model: Model, c: Choices, now: VpnState) = Scrolling {
+private fun ConnectionPage(model: Model, all: Servers, c: Choices, now: VpnState) = Scrolling {
     var refused by remember(c.config) { mutableStateOf<Any?>(null) }
     val told = c.config.ways != null
     val reconnects = if (now.phase == Phase.CONNECTED) " Changing it reconnects Roommate." else ""
     fun no(what: String) = if (told) "This server does not offer $what." else "The server has not said yet whether it offers $what."
 
+    ServerChoice(model, all)
     Asking(model, c, now)
     Card("Both are equally private. If Roommate does not connect from a network, try the other one.$reconnects") {
         for (w in Way.entries) {
@@ -197,13 +209,14 @@ private fun installedApps(context: Context): List<InstalledApp> {
 
 /** The services or apps can be many: a lazy list makes only the rows in view. */
 @Composable
-private fun TrafficPage(model: Model, c: Choices, now: VpnState) {
+private fun TrafficPage(model: Model, all: Servers, c: Choices, now: VpnState) {
     var refused by remember(c.config) { mutableStateOf<Routing?>(null) }
     // Apps are to be chosen, but none is yet: the choice counts from the first one.
     var choosingApps by remember(c.config.routing) { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
     var onlyOn by remember { mutableStateOf(false) }
-    val shownRouting = if (choosingApps) Routing.APPS else c.routing
+    // With several servers there is nothing to choose but the services of each.
+    val shownRouting = if (all.several) Routing.LISTED else if (choosingApps) Routing.APPS else c.routing
     val context = LocalContext.current
     val apps by produceState<List<InstalledApp>?>(null, shownRouting == Routing.APPS) {
         if (shownRouting == Routing.APPS) value = withContext(Dispatchers.IO) { installedApps(context) }
@@ -216,8 +229,20 @@ private fun TrafficPage(model: Model, c: Choices, now: VpnState) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                ServerChoice(model, all)
                 Asking(model, c, now)
-                Card(
+                if (all.several) Card {
+                    Note(
+                        when {
+                            c.summary.offers?.everything == true ->
+                                "This server has no list of services: it carries every site that no server above it has."
+                            c.services.isEmpty() -> "This server has not said yet which services it has."
+                            else -> "The services below go to this server, unless one above it in Servers has them too. This counts for all apps."
+                        },
+                        inset,
+                    )
+                    if (privateDns != null) ProblemText(privateDnsProblem(privateDns), inset)
+                } else Card(
                     when (shownRouting) {
                         Routing.LISTED -> "Only the services you choose go through Roommate. Everything else goes directly, at full speed."
                         Routing.APPS -> "Everything the chosen apps send goes through Roommate. Other apps go directly."
@@ -292,49 +317,73 @@ private fun LazyListScope.finder(
     }
 }
 
+/** The servers in the order that decides which one gets a site that several of them have. */
 @Composable
-private fun ProfilePage(model: Model, c: Choices, back: () -> Unit) = Scrolling {
-    var removing by remember { mutableStateOf(false) }
-    var replacing by remember { mutableStateOf(false) }
-    if (replacing) {
-        ImportForm(model, "Replace your profile") { replacing = false }
+private fun ServersPage(model: Model, all: Servers, now: VpnState) = Scrolling {
+    var removing by remember { mutableStateOf<Server?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    if (adding) {
+        ImportForm(model, "Add a server") { adding = false }
         model.error?.let { ProblemText(it) }
-        TextButton({ replacing = false }) { Text("Cancel") }
+        TextButton({ adding = false }) { Text("Cancel") }
         return@Scrolling
     }
-    Card {
-        val s = c.summary
-        Column(inset) {
-            Text("Server", style = MaterialTheme.typography.bodyLarge)
-            Note(if (s.port == 443) s.server else "${s.server}:${s.port}")
+    val many = all.all.size > 1
+    if (many) {
+        Note(
+            "A site goes to the first server that has it; a site that none has goes directly. If that server is down, " +
+                "the next one that has the site takes over; if there is none, the site does not open." +
+                if (all.using.size == Servers.MOST_ON) " At most ${Servers.MOST_ON} can be on." else "",
+        )
+    }
+    for (s in all.all) Card {
+        val status = now.servers[s.id]?.takeIf { s.on && now.phase.on }
+        if (many) {
+            SwitchRow(s.name, on = s.on, enabled = all.switched(s.id, !s.on) != null) { model.switch(s.id, it) }
+        } else {
+            Text(s.name, inset, style = MaterialTheme.typography.bodyLarge)
+        }
+        if (status != null) Note(status.words, inset)
+        if (s.on && all.several && !s.known) {
+            ProblemText("Its services are not known until it has been reached once. Until then no site goes to it.", inset)
+        }
+        if (many) {
+            SwitchRow("May take over from others", on = s.takesOver) { over ->
+                model.arrange { it.with(s.id) { x -> x.copy(takesOver = over) } }
+            }
+        }
+        Row(Modifier.padding(horizontal = 8.dp)) {
+            if (many) {
+                TextButton({ model.arrange { it.moved(s.id, -1) } }, enabled = s != all.all.first()) { Text("Move up") }
+                TextButton({ model.arrange { it.moved(s.id, 1) } }, enabled = s != all.all.last()) { Text("Move down") }
+            }
+            TextButton({ removing = s }) { Text("Remove…") }
         }
     }
-    Card {
-        LinkRow("Replace with another profile…", "Your choices start again from the new profile") {
+    Card("A new link for a server that is here replaces its profile.") {
+        LinkRow("Add a server…", "With the import link or file you were sent") {
             model.error = null
-            replacing = true
+            adding = true
         }
-        LinkRow("Remove profile…", "Roommate disconnects and forgets it") { removing = true }
     }
-    if (removing) {
+    removing?.let { s ->
         AlertDialog(
-            onDismissRequest = { removing = false },
-            title = { Text("Remove this profile?") },
-            text = { Text("Roommate disconnects and forgets the profile. You need the import link or file to add it again.") },
+            onDismissRequest = { removing = null },
+            title = { Text("Remove ${s.name}?") },
+            text = { Text("Roommate forgets the profile. You need the import link or file to add it again.") },
             confirmButton = {
                 TextButton({
-                    removing = false
-                    model.removeProfile()
-                    back()
+                    removing = null
+                    model.remove(s.id)
                 }) { Text("Remove") }
             },
-            dismissButton = { TextButton({ removing = false }) { Text("Cancel") } },
+            dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
         )
     }
 }
 
 @Composable
-private fun DiagnosticsPage(c: Choices, now: VpnState) = Column(Modifier.fillMaxSize().padding(16.dp), Arrangement.spacedBy(12.dp)) {
+private fun DiagnosticsPage(all: Servers, now: VpnState) = Column(Modifier.fillMaxSize().padding(16.dp), Arrangement.spacedBy(12.dp)) {
     val context = LocalContext.current
     val scroll = rememberScrollState()
     LaunchedEffect(now.log.size) { scroll.scrollTo(scroll.maxValue) }
@@ -350,10 +399,11 @@ private fun DiagnosticsPage(c: Choices, now: VpnState) = Column(Modifier.fillMax
         }
     }
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Note(if (now.phase == Phase.CONNECTED) "Connected over ${transport(now.status.transport)}" else now.phase.words)
+        val over = now.status.transport
+        Note(if (now.phase == Phase.CONNECTED && over.isNotEmpty()) "Connected over ${transport(over)}" else now.phase.words)
         Button({
             context.getSystemService(ClipboardManager::class.java)
-                .setPrimaryClip(ClipData.newPlainText("Roommate report", report(c, now)))
+                .setPrimaryClip(ClipData.newPlainText("Roommate report", report(all, now)))
         }) { Text("Copy report") }
     }
 }
@@ -366,14 +416,16 @@ private fun transport(name: String) = when (name) {
 }
 
 /** The system, the state and the recent log: no secrets from the profile. */
-private fun report(c: Choices, now: VpnState) = buildList {
+private fun report(all: Servers, now: VpnState) = buildList {
     add("Roommate")
     add("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}")
     add("State: ${now.phase.words}")
-    add("Way in: ${c.way.label}")
-    add("Connections travel as: ${c.path.key}")
-    add("Through Roommate: ${c.routing.key}")
-    if (now.phase == Phase.CONNECTED) add("Connected over: ${transport(now.status.transport)}")
+    for (s in all.using) {
+        val c = s.choices
+        val status = now.servers[s.id]?.takeIf { now.phase.on }
+        val over = if (status?.state == "connected") " over ${transport(status.transport)}" else ""
+        add("Server: ${c.way.label}, ${c.path.key}${if (all.several) "" else ", ${c.routing.key}"}; ${status?.words ?: "not used now"}$over")
+    }
     if (now.status.error.isNotEmpty()) add("Last error: ${now.status.error}")
     (now.problem ?: now.ended?.text)?.let { add("Problem: $it") }
     NetworkWatch.privateDns.value?.let { add("Private DNS is set") }

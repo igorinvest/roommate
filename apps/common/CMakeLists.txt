@@ -7,6 +7,6 @@ target_link_libraries(roommate_app_common PUBLIC roommate::core_base roommate::l
 
 # What the apps that run the client share: the Apple extension and the Linux service.
 if(TARGET roommate::client)
-  add_library(roommate_app_tunnel STATIC tunnel_setup.cpp)
+  add_library(roommate_app_tunnel STATIC tunnel_setup.cpp kept_lists.cpp)
   target_link_libraries(roommate_app_tunnel PUBLIC roommate_app_common roommate::client PRIVATE roommate::options)
 endif()

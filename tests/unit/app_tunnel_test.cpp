@@ -2,8 +2,11 @@
 
 #include <atomic>
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "client/profile/import_link.hpp"
 #include "core/base/errc.hpp"
@@ -124,4 +127,47 @@ TEST(AppTunnel, BadProfileGivesNoTunnel) {
   const int login = static_cast<int>(roommate::core::Errc::auth_failed);
   EXPECT_NE(rm_error_is_login(login), 0);
   EXPECT_NE(std::string(rm_error_text(login)).find("new link"), std::string::npos);
+}
+
+TEST(AppTunnel, SeveralServersThatCannotWorkGiveNoTunnel) {
+  const auto refused = [](std::vector<rm_server> servers) {
+    char* error = nullptr;
+    rm_tunnel* t = rm_tunnel_create_several(servers.data(), servers.size(), nullptr, rm_callbacks{}, {}, &error);
+    const auto why = take(error);
+    rm_tunnel_free(t);
+    return t == nullptr && !why.empty();
+  };
+  const auto server = [](const char* id, int on = 1) { return rm_server{id, profile.c_str(), {}, on, 1}; };
+  EXPECT_TRUE(refused({}));
+  EXPECT_TRUE(refused({server("a", 0)}));
+  EXPECT_TRUE(refused({server("a"), server("a")}));
+  EXPECT_TRUE(refused({server("../a")}));
+  EXPECT_TRUE(refused({server(nullptr)}));
+  EXPECT_TRUE(refused({server("a"), rm_server{"b", "nonsense", {}, 1, 1}}));
+  EXPECT_TRUE(refused({server("a"), server("b"), server("c"), server("d"), server("e"), server("f")}));
+  EXPECT_FALSE(refused({server("a"), server("b"), server("c", 0), server("d"), server("e"), server("f")}));
+}
+
+TEST(AppTunnel, SeveralServersStopAndForgetRemovedOnes) {
+  const auto folder = std::filesystem::temp_directory_path() / "roommate-kept-lists-test";
+  std::filesystem::create_directories(folder);
+  for (const char* name : {"a.list.json", "gone.list.json", "other.txt"}) {
+    std::ofstream(folder / name) << "nonsense";
+  }
+  rm_server servers[] = {{"a", profile.c_str(), {}, 1, 1}, {"b", profile.c_str(), {}, 1, 1}};
+  char* error = nullptr;
+  rm_tunnel* t = rm_tunnel_create_several(servers, 2, folder.string().c_str(), rm_callbacks{}, {}, &error);
+  ASSERT_NE(t, nullptr) << take(error);
+  EXPECT_TRUE(std::filesystem::exists(folder / "a.list.json"));
+  EXPECT_FALSE(std::filesystem::exists(folder / "gone.list.json"));
+  EXPECT_TRUE(std::filesystem::exists(folder / "other.txt"));
+  const char* order[] = {"b", "nobody"};
+  const int over[] = {1, 0};
+  rm_tunnel_arrange(t, order, over, 2);
+  rm_tunnel_select_on(t, "nobody", order, 1);
+  rm_tunnel_select(t, order, 1);
+  rm_tunnel_stop(t);
+  EXPECT_EQ(rm_tunnel_run(t), 0);
+  rm_tunnel_free(t);
+  std::filesystem::remove_all(folder);
 }

@@ -57,7 +57,13 @@ public:
   // An import link, or the text of a configuration file.
   Q_INVOKABLE void importProfile(const QString& text);
   Q_INVOKABLE void importFile(const QUrl& file);
-  Q_INVOKABLE void removeProfile();
+  Q_INVOKABLE void removeServer(const QString& id);
+  // The one that the settings and the services are about.
+  Q_INVOKABLE void chooseServer(const QString& id);
+  Q_INVOKABLE void useServer(const QString& id, bool on);
+  // So many places down, or up when negative.
+  Q_INVOKABLE void moveServer(const QString& id, int by);
+  Q_INVOKABLE void setTakesOver(const QString& id, bool may);
   Q_INVOKABLE void ask(bool again = false);
   // Any of routing, path, way, quic and start_with_computer.
   Q_INVOKABLE void change(const QJsonObject& settings);

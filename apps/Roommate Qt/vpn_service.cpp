@@ -214,13 +214,21 @@ void VpnService::importFile(const QUrl& url) {
   importProfile(QString::fromUtf8(file.read(maxProfile)));
 }
 
-void VpnService::removeProfile() {
+void VpnService::removeServer(const QString& id) {
   setChangingProfile(true);
-  send("remove_profile", {}, [this](const QJsonObject& reply) {
+  send("remove_profile", {{"server", id}}, [this](const QJsonObject& reply) {
     setChangingProfile(false);
     setError(reply["ok"].toBool() ? "" : reply["error"].toString());
   });
 }
+
+void VpnService::chooseServer(const QString& id) { send("choose", {{"server", id}}); }
+
+void VpnService::useServer(const QString& id, bool on) { send("use", {{"server", id}, {"on", on}}); }
+
+void VpnService::moveServer(const QString& id, int by) { send("arrange", {{"server", id}, {"by", by}}); }
+
+void VpnService::setTakesOver(const QString& id, bool may) { send("arrange", {{"server", id}, {"takes_over", may}}); }
 
 void VpnService::ask(bool again) { send("ask", {{"again", again}}); }
 
@@ -255,7 +263,13 @@ void VpnService::copyReport() {
       report += name + ": " + value;
     }
   };
-  if (state_.contains("way") && !state_["way"].toString().isEmpty()) {
+  const auto servers = state_["servers"].toArray();
+  if (servers.size() > 1) {
+    for (const auto& s : servers) {
+      const auto words = s.toObject()["words"].toString();
+      add("Server", !s.toObject()["on"].toBool() ? "off" : words.isEmpty() ? "on" : words);
+    }
+  } else if (!state_["way"].toString().isEmpty()) {
     add("Way in", wayName(state_["way"].toString()));
     add("Connections travel as", state_["path"].toString());
   }
