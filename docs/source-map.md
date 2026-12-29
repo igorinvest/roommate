@@ -8,6 +8,7 @@ This page says which folder to open for what. How the parts work together is in 
 |---|---|
 | `apps/roommated` | The server, and the commands that manage it |
 | `apps/Roommate Swift` | The app for macOS, iPhone and iPad |
+| `apps/Roommate Android` | The app for Android |
 | `apps/Roommate Qt` | The app for Linux and Windows: the window |
 | `apps/roommate-service` | The app for Linux and Windows: the background service, which runs the tunnel |
 | `apps/Roommate Browser` | The browser extension: a common part, and a folder for each browser |
@@ -34,7 +35,7 @@ flowchart TD
 | `src/core` | What both sides need: messages, encryption, HTTP/2, QUIC |
 | `src/manager` | Managing servers from the app |
 | `src/admin` | The answers of `roommated … --json`, for the server and the manager |
-| `src/platform` | What differs between Linux, Windows, macOS and iOS: interfaces, routes, DNS |
+| `src/platform` | What differs between Linux, Windows, Android, macOS and iOS: interfaces, routes, DNS |
 
 The client and the server do not use each other's code.
 

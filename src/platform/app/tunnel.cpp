@@ -1,11 +1,10 @@
-#include "platform/apple/tunnel.h"
-
-#include <TargetConditionals.h>
+#include "platform/app/tunnel.h"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -19,11 +18,14 @@
 #include "messages.hpp"
 #include "tunnel_setup.hpp"
 
+#ifdef __APPLE__
+#include <TargetConditionals.h>
 #if TARGET_OS_OSX
 #include "platform/macos/dns.hpp"
 #else
 #include <arpa/inet.h>
 #include <resolv.h>
+#endif
 #endif
 
 namespace client = roommate::client;
@@ -182,8 +184,19 @@ private:
   std::vector<rm_packet> out_;
 };
 
-std::vector<core::Ipv4> resolvers() {
-#if TARGET_OS_OSX
+std::vector<core::Ipv4> resolvers(const rm_callbacks& cb) {
+  if (cb.system_dns != nullptr) {
+    std::uint32_t found[8];
+    const auto n = std::min(cb.system_dns(cb.context, found, std::size(found)), std::size(found));
+    std::vector<core::Ipv4> out;
+    for (std::size_t i = 0; i < n; ++i) {
+      out.push_back(core::Ipv4{found[i]});
+    }
+    return out;
+  }
+#ifndef __APPLE__
+  return {};
+#elif TARGET_OS_OSX
   return roommate::platform::mac::DnsOverride::system_servers("roommate-ne");
 #else
   std::vector<core::Ipv4> out;
@@ -223,7 +236,7 @@ public:
     std::vector<core::Ipv4> out;
     // The system's resolvers, without the ones this tunnel set: names outside the chosen services
     // go there directly.
-    for (const auto& ip : resolvers()) {
+    for (const auto& ip : resolvers(cb_)) {
       if (std::find(applied_dns_.begin(), applied_dns_.end(), ip) == applied_dns_.end()) {
         out.push_back(ip);
       }
@@ -420,7 +433,8 @@ rm_tunnel* rm_tunnel_create(const char* profile_text, const rm_options* options,
   platform.flow = t->flow;
   platform.network = std::make_shared<Network>(callbacks);
   platform.watch = t->watch;
-  // No SocketProtect: the extension's own sockets never go through its tunnel.
+  // No SocketProtect: the sockets of Apple's extension never go through its tunnel, and the Android app leaves
+  // itself out of its own.
 
   client::ClientCallbacks cb;
   auto* raw = t.get();

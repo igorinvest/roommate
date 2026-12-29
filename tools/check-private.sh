@@ -24,6 +24,7 @@ for f in $files; do
   case "$f" in
     *xcuserdata/*|*.xcuserstate) report "$f" "per-user Xcode state"; continue ;;
     *.local.xcconfig)            report "$f" "personal signing settings"; continue ;;
+    *roommate.properties)        report "$f" "personal app ID and signing key"; continue ;;
   esac
   case "$f" in
     *.pbxproj)

@@ -45,6 +45,8 @@ Servers that already have a list keep it when you install a new build.
 | The app's name | `PRODUCT_NAME` and `INFOPLIST_KEY_CFBundleDisplayName` in `Config/App.xcconfig`, and `INFOPLIST_KEY_CFBundleDisplayName` in `Config/Tunnel.xcconfig`. Texts inside the app also say "Roommate". |
 | Icon and logo | `Assets.xcassets` in the app's folder; [`docs/brand`](brand/README.md) explains how they are made |
 
+For the Android app, see [Build it under your own name](../apps/Roommate%20Android/README.md#build-it-under-your-own-name).
+
 `Config` is in `apps/Roommate Swift`. Keep the [licence](../LICENSE) with what you give out: Apache-2.0 asks for it, and it does not give you the right to use the project's name as your own brand. The libraries in `third_party` have licences of their own.
 
 ## 3. Know what the app contains

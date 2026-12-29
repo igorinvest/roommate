@@ -42,6 +42,8 @@ struct Answer {
 };
 
 std::optional<Query> parse_query(std::span<const std::uint8_t> msg);
+// Makes every record of an answer expire after at most `seconds`. Stops where the message is damaged.
+void limit_ttl(std::span<std::uint8_t> msg, std::uint32_t seconds);
 std::optional<Answer> parse_answer(std::span<const std::uint8_t> msg);
 
 std::vector<std::uint8_t> build_query(std::uint16_t id, const Question& q);

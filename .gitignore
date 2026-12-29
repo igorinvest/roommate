@@ -46,6 +46,9 @@ DerivedData/
 local.properties
 .gradle/
 captures/
+.kotlin/
+# The app ID and signing key of whoever builds it
+roommate.properties
 google-services.json
 GoogleService-Info.plist
 

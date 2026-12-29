@@ -77,6 +77,7 @@ public:
     padding_type_ = padding_type;
   }
   bool open() const noexcept { return state_ == State::open; }
+  bool closed() const noexcept { return state_ == State::closed; }
 
   static constexpr std::size_t max_message = core::capsule::max_from_server;
   static constexpr std::size_t max_buffered = 4 * 1024 * 1024;

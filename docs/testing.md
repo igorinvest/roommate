@@ -26,6 +26,8 @@ No test runs the window of the Linux app. The end-to-end tests run its service. 
 
 On Windows the end-to-end tests do not run. A build with `-DROOMMATE_BUILD_TESTS=ON` makes the unit tests, which also run under Wine. The tunnel, DNS and the installer have to be tried on a Windows computer.
 
+The Android app has tests of its own rules: `./gradlew :app:testDebugUnitTest` in `apps/Roommate Android`. Its screens and its VPN have to be tried on an emulator or a phone.
+
 A unit test is not needed when an end-to-end test would find the same mistake, or when it only checks the wording of a message.
 
 `tests/data` holds the first messages of real Chrome connections. The client's own messages are compared with them.

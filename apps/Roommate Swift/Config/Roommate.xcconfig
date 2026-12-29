@@ -27,7 +27,7 @@ CURRENT_PROJECT_VERSION = 1
 
 // Where Scripts/build-core.sh puts libroommate_apple.a (the C++ client and server manager).
 ROOMMATE_CORE_DIR = $(PROJECT_TEMP_DIR)/roommate-core/$(CONFIGURATION)$(EFFECTIVE_PLATFORM_NAME)
-ROOMMATE_CORE_INCLUDE = $(SRCROOT)/../../src/platform/apple
+ROOMMATE_CORE_INCLUDE = $(SRCROOT)/../../src/platform/app
 LIBRARY_SEARCH_PATHS = $(inherited) $(ROOMMATE_CORE_DIR)
 ROOMMATE_MANAGER_INCLUDE = $(SRCROOT)/../../src/manager
 SWIFT_INCLUDE_PATHS = $(inherited) $(ROOMMATE_CORE_INCLUDE) $(ROOMMATE_MANAGER_INCLUDE)

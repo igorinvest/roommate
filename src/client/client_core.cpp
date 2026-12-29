@@ -255,9 +255,11 @@ void ClientCore::on_network_change() {
   transports_.restart();
   retry_.stop();
   attempt_ = 0;
-  if (ws_) {
+  if (ws_ && !ws_->closed()) {
     ws_->close(1001);
   } else {
+    // Between two attempts: nobody else would start the next one.
+    ws_.reset();
     connect();
   }
 }

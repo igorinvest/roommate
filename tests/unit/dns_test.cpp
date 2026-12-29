@@ -162,3 +162,29 @@ TEST(Dns, NameIn) {
   EXPECT_FALSE(name_in("test", "site.test"));
   EXPECT_FALSE(name_in("site.test", ""));
 }
+
+// "No such name", kept for a day by the zone (SOA), and an OPT record, whose "TTL" is flags.
+TEST(Dns, LimitTtlReachesEveryRecordButOpt) {
+  auto m = build_answer(Query{7, true, {"a.test", type_a, class_in}}, Rcode::nxdomain, {});
+  m[9] = 1;   // authority
+  m[11] = 1;  // additional
+  const std::size_t soa = m.size() + 6;
+  m.insert(m.end(), {0xc0, 0x0c, 0, 6, 0, 1, 0, 1, 0x51, 0x80, 0, 2, 0, 0});
+  const std::size_t opt = m.size() + 5;
+  m.insert(m.end(), {0, 0, 41, 4, 0xd0, 0x80, 0, 0x80, 0, 0, 0});
+  auto limited = m;
+  limit_ttl(limited, 30);
+  auto expected = m;
+  expected[soa] = expected[soa + 1] = expected[soa + 2] = 0;
+  expected[soa + 3] = 30;
+  EXPECT_EQ(limited, expected);
+  EXPECT_EQ(limited[opt], 0x80);
+  limit_ttl(limited, 300);  // never longer
+  EXPECT_EQ(limited, expected);
+  // Cut anywhere: nothing outside the message is touched.
+  for (std::size_t n = 0; n < m.size(); ++n) {
+    std::vector<std::uint8_t> cut(m.begin(), m.begin() + static_cast<std::ptrdiff_t>(n));
+    limit_ttl(cut, 30);
+    EXPECT_EQ(cut.size(), n);
+  }
+}

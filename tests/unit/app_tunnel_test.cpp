@@ -7,7 +7,7 @@
 
 #include "client/profile/import_link.hpp"
 #include "core/base/errc.hpp"
-#include "platform/apple/tunnel.h"
+#include "platform/app/tunnel.h"
 
 namespace {
 
@@ -24,7 +24,7 @@ std::string take(char* s) {
 
 }
 
-TEST(AppleTunnel, ValidProfileGivesASummary) {
+TEST(AppTunnel, ValidProfileGivesASummary) {
   char* summary = nullptr;
   EXPECT_EQ(rm_profile_check(profile.c_str(), nullptr, &summary), nullptr);
   const auto json = take(summary);
@@ -37,7 +37,7 @@ TEST(AppleTunnel, ValidProfileGivesASummary) {
   EXPECT_NE(take(summary).find("\"path\":\"tunnel\""), std::string::npos);
 }
 
-TEST(AppleTunnel, KeptWaysReplaceTheProfilesOwn) {
+TEST(AppTunnel, KeptWaysReplaceTheProfilesOwn) {
   char* summary = nullptr;
   EXPECT_EQ(rm_profile_check(profile.c_str(), "[websocket]\nserver = \"b.test\"\n", &summary), nullptr);
   auto json = take(summary);
@@ -56,7 +56,7 @@ TEST(AppleTunnel, KeptWaysReplaceTheProfilesOwn) {
   EXPECT_NE(json.find("\"server\":\"127.0.0.1\""), std::string::npos) << json;
 }
 
-TEST(AppleTunnel, InvalidProfileNamesTheKey) {
+TEST(AppTunnel, InvalidProfileNamesTheKey) {
   char* summary = nullptr;
   const auto error = take(rm_profile_check("[websocket]\nserver = \"x\"\n", nullptr, &summary));
   EXPECT_EQ(summary, nullptr);
@@ -64,7 +64,7 @@ TEST(AppleTunnel, InvalidProfileNamesTheKey) {
   EXPECT_NE(take(rm_profile_check("server = [", nullptr, nullptr)).find("line 1"), std::string::npos);
 }
 
-TEST(AppleTunnel, ImportLinkGivesTheProfile) {
+TEST(AppTunnel, ImportLinkGivesTheProfile) {
   char* error = nullptr;
   const auto link = roommate::client::import_link::make(profile);
   EXPECT_EQ(take(rm_import_link_parse(link.c_str(), &error)), profile);
@@ -74,7 +74,7 @@ TEST(AppleTunnel, ImportLinkGivesTheProfile) {
   EXPECT_NE(take(error).find("roommate://import/"), std::string::npos);
 }
 
-TEST(AppleTunnel, StopBeforeRunEndsTheRun) {
+TEST(AppTunnel, StopBeforeRunEndsTheRun) {
   std::atomic<int> statuses{0};
   rm_callbacks cb{};
   cb.context = &statuses;
@@ -96,7 +96,7 @@ TEST(AppleTunnel, StopBeforeRunEndsTheRun) {
   rm_tunnel_free(t);
 }
 
-TEST(AppleTunnel, AskingGivesUpAndLeavesTheNetworkAlone) {
+TEST(AppTunnel, AskingGivesUpAndLeavesTheNetworkAlone) {
   std::atomic<int> applied{0};
   rm_callbacks cb{};
   cb.context = &applied;
@@ -113,7 +113,7 @@ TEST(AppleTunnel, AskingGivesUpAndLeavesTheNetworkAlone) {
   rm_tunnel_free(t);
 }
 
-TEST(AppleTunnel, BadProfileGivesNoTunnel) {
+TEST(AppTunnel, BadProfileGivesNoTunnel) {
   char* error = nullptr;
   EXPECT_EQ(rm_tunnel_create("port = 1\n", nullptr, rm_callbacks{}, &error), nullptr);
   EXPECT_FALSE(take(error).empty());

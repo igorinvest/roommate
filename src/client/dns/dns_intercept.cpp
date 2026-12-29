@@ -9,6 +9,9 @@ namespace {
 
 constexpr std::string_view canary = "use-application-dns.net";
 constexpr std::size_t max_pending = 128;
+// How long the device may keep an answer from outside the tunnel. A service that the user turns on works after this
+// long at the latest; until then its names may still lead around the tunnel.
+constexpr std::uint32_t outside_ttl_s = 30;
 
 }
 
@@ -103,7 +106,9 @@ void DnsIntercept::forward(const core::packet::Udp4& u) {
         if (id != p.id || (data[2] & 0x80u) == 0) {
           return;
         }
-        const auto pkt = core::packet::build_udp_v4(p.resolver, 53, p.client, p.port, data);
+        std::vector<std::uint8_t> answer(data.begin(), data.end());
+        core::dns::limit_ttl(answer, outside_ttl_s);
+        const auto pkt = core::packet::build_udp_v4(p.resolver, 53, p.client, p.port, answer);
         if (!pkt.empty()) {
           to_tun_(pkt);
         }

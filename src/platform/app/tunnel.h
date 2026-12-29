@@ -1,7 +1,8 @@
 #pragma once
 
-// A C interface to the Roommate client for Apple's Network Extension (NEPacketTunnelProvider).
-// Swift calls it directly; nothing here is a stable public API.
+// A C interface to the Roommate client for the apps whose system hands them the packets: Apple's Network Extension
+// (NEPacketTunnelProvider), where Swift calls it directly, and Android's VpnService (src/platform/android). Nothing
+// here is a stable public API.
 //
 // Threads: rm_tunnel_run blocks the calling thread until the tunnel ends, and every callback runs
 // on that thread. rm_tunnel_inbound, rm_tunnel_select, rm_tunnel_network_changed,
@@ -48,6 +49,9 @@ typedef struct {
   void (*ways)(void* context, const char* ways);
   // One human-readable log line. level: 0 debug, 1 info, 2 warn, 3 error.
   void (*log)(void* context, int level, const char* line);
+  // The IPv4 resolvers of the network the device is on now, without the tunnel's: fills `addresses` (as numbers,
+  // 8.8.8.8 is 0x08080808) and returns how many. NULL where the client can find out itself (Apple).
+  size_t (*system_dns)(void* context, uint32_t* addresses, size_t capacity);
 } rm_callbacks;
 
 typedef enum { RM_ROUTING_PROFILE = 0, RM_ROUTING_FULL = 1, RM_ROUTING_LISTED = 2 } rm_routing;

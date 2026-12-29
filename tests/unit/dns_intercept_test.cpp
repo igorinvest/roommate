@@ -92,7 +92,7 @@ TEST(DnsIntercept, OtherNamesGoToOriginalResolver) {
                             [&](std::span<const std::uint8_t> d, const Address& from) {
                               seen.assign(d.begin(), d.end());
                               auto q = dns::parse_query(d);
-                              const dns::Record r{A("203.0.113.10"), 30};
+                              const dns::Record r{A("203.0.113.10"), 86400};
                               auto ans = dns::build_answer(*q, dns::Rcode::noerror, std::span(&r, 1));
                               server->send(ans, from);
                             });
@@ -107,6 +107,8 @@ TEST(DnsIntercept, OtherNamesGoToOriginalResolver) {
   EXPECT_EQ(a->id, 0x5151);
   ASSERT_EQ(a->records.size(), 1u);
   EXPECT_EQ(a->records[0].addr, A("203.0.113.10"));
+  // Kept for a day, it would lead around the tunnel long after the user chose the service.
+  EXPECT_EQ(a->records[0].ttl, 30u);
   EXPECT_EQ(f.protected_fds, 1);
   EXPECT_EQ(f.dns.stats().forwarded, 1u);
   EXPECT_TRUE(f.spin([&] { return f.dns.pending() == 0; }));

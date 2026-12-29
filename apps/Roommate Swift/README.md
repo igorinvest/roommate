@@ -59,7 +59,7 @@ another.
 | `RoommateTunnel/` | The packet tunnel provider: runs the client and connects it to the system's packets |
 | `Shared/` | The saved configuration and the app ↔ tunnel messages, in both targets |
 | `Config/` | Build settings, entitlements (macOS and `-iOS`) and the extension's Info.plist |
-| `Scripts/build-core.sh` | Builds `src/platform/apple` (the C interface, `tunnel.h`) and its dependencies into one static library |
+| `Scripts/build-core.sh` | Builds `src/platform/app` (the C interface, `tunnel.h`) and its dependencies into one static library |
 
 The profile is kept in the system's VPN configuration (`providerConfiguration`), so the tunnel can
 start from System Settings without the app.

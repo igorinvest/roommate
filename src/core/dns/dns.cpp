@@ -167,6 +167,32 @@ std::optional<Answer> parse_answer(std::span<const std::uint8_t> msg) {
   return a;
 }
 
+void limit_ttl(std::span<std::uint8_t> msg, std::uint32_t seconds) {
+  constexpr std::uint16_t type_opt = 41;  // its "TTL" holds flags
+  if (msg.size() < header_size || be16(msg, 4) != 1) {
+    return;
+  }
+  Question q;
+  const auto after = read_question(msg, header_size, q);
+  if (!after) {
+    return;
+  }
+  std::size_t pos = *after;
+  const auto count = std::size_t{be16(msg, 6)} + be16(msg, 8) + be16(msg, 10);
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto end = read_name(msg, pos, nullptr);
+    if (!end || *end + 10 > msg.size()) {
+      return;
+    }
+    if (be16(msg, *end) != type_opt && be32(msg, *end + 4) > seconds) {
+      for (std::size_t b = 0; b < 4; ++b) {
+        msg[*end + 4 + b] = static_cast<std::uint8_t>(seconds >> (24 - 8 * b));
+      }
+    }
+    pos = *end + 10 + be16(msg, *end + 8);
+  }
+}
+
 std::vector<std::uint8_t> build_query(std::uint16_t id, const Question& q) {
   std::vector<std::uint8_t> out;
   out.reserve(header_size + q.name.size() + 6);

@@ -36,17 +36,19 @@ case "$CONFIG" in
   *) TYPE=RelWithDebInfo ;;
 esac
 
-if [[ ! -f "$B/CMakeCache.txt" ]]; then
+# Again when this script has changed: its options may be others now.
+if [[ ! -f "$B/CMakeCache.txt" || "$0" -nt "$B/CMakeCache.txt" ]]; then
   cmake -S "$SRC" -B "$B" \
     -DCMAKE_BUILD_TYPE="$TYPE" \
     -DCMAKE_OSX_ARCHITECTURES="$(echo "$ARCHS_LIST" | tr ' ' ';')" \
     -DCMAKE_OSX_DEPLOYMENT_TARGET="$DEPLOY" \
     -DCMAKE_OSX_SYSROOT="$(xcrun --sdk "$PLATFORM" --show-sdk-path)" ${SYSTEM[@]+"${SYSTEM[@]}"} \
     -DROOMMATE_BUILD_SERVER=OFF -DROOMMATE_BUILD_CLI=OFF \
-    -DROOMMATE_BUILD_APPLE_TUNNEL=ON >/dev/null
+    -DROOMMATE_BUILD_APP_TUNNEL=ON >/dev/null
+  touch "$B/CMakeCache.txt"
 fi
 # The tunnel (for the extension) and the server manager (for the app).
-cmake --build "$B" --target roommate_platform_apple roommate_manager -j "$(sysctl -n hw.ncpu)"
+cmake --build "$B" --target roommate_platform_app roommate_manager -j "$(sysctl -n hw.ncpu)"
 
 # Every static library the target needed, merged into one. Only what the extension calls is linked.
 LIBS=()

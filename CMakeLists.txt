@@ -19,7 +19,7 @@ option(ROOMMATE_BUILD_TESTS "Build unit and end-to-end tests (on in the debug pr
 option(ROOMMATE_BUILD_FUZZ "Build fuzz targets (Clang with libFuzzer)" OFF)
 option(ROOMMATE_WERROR "Treat warnings in our code as errors" ON)
 option(ROOMMATE_BUILD_MANAGER "Build the server manager library (the app manages servers over SSH)" ON)
-option(ROOMMATE_BUILD_APPLE_TUNNEL "Build the client library for the macOS/iOS Network Extension" OFF)
+option(ROOMMATE_BUILD_APP_TUNNEL "Build the client library for the apps for macOS, iOS and Android" OFF)
 set(ROOMMATE_CATALOG config/catalog.toml CACHE STRING
     "The services a new server lists; config/catalog-empty.toml: none (a relative path starts at the source folder)")
 option(ROOMMATE_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
@@ -81,7 +81,7 @@ if(ROOMMATE_WINDOWS AND ROOMMATE_BUILD_CLIENT)
   roommate_add(src/platform/windows)
 endif()
 
-# The utun client is macOS only; iOS has only the Network Extension (src/platform/apple).
+# The utun client is macOS only; iOS has only the Network Extension (src/platform/app).
 if(ROOMMATE_APPLE AND ROOMMATE_BUILD_CLIENT AND CMAKE_SYSTEM_NAME STREQUAL "Darwin")
   roommate_add(src/platform/macos)
 endif()
@@ -89,8 +89,11 @@ endif()
 roommate_add(apps)
 roommate_add(packaging)
 
-if(ROOMMATE_APPLE AND ROOMMATE_BUILD_CLIENT AND ROOMMATE_BUILD_APPLE_TUNNEL)
-  roommate_add(src/platform/apple)
+if(ROOMMATE_BUILD_CLIENT AND ROOMMATE_BUILD_APP_TUNNEL)
+  roommate_add(src/platform/app)
+  if(ANDROID)
+    roommate_add(src/platform/android)
+  endif()
 endif()
 
 if(ROOMMATE_BUILD_TESTS)

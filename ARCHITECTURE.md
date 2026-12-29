@@ -123,6 +123,10 @@ The app manages a server with the same commands. It connects over SSH, runs them
 
 On macOS and iOS the system runs the tunnel in a process of its own, apart from the app. That process holds the client. So the VPN stays on when the app is closed, and the app only asks it for its state and passes on what the user chooses.
 
+## The app on Android
+
+On Android the client runs in a service inside the app. The system keeps that service running when the screens are closed, and can start it without them for an always-on VPN. The service leaves the app itself out of the VPN, so that the connection to the server does not go into its own tunnel. While the client starts again with other settings, the service holds on to the network interface, so nothing goes around the VPN in between.
+
 ## The app on Linux and Windows
 
 The app on Linux and Windows is divided the same way. A background service holds the client and runs with the rights to change the network. The window runs as the user, without special rights, and exchanges short messages with the service. For each request the service asks the system whether that user may do it: the person at the computer may connect and disconnect, and adding a profile needs an administrator.
