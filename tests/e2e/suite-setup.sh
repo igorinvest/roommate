@@ -138,6 +138,11 @@ check website.a_site_that_does_not_fit_is_refused bad_site
 KEY=$(key_line)
 # The address alone is enough: the name clients use follows it.
 echo "$COVER_IP $COVER" >>"/etc/netns/$NS_S/hosts"
+# The search looks at the few addresses around the website, as if the server were its neighbour.
+finds_neighbour() {
+  [[ $(roommated_at --reality-find 203.0.113.17/29) == "$COVER" ]] && ! roommated_at --reality-find 203.0.113.33/30
+}
+check website.search_finds_the_one_next_door finds_neighbour
 another_site() {
   website reality.enabled true reality.target "$COVER" websocket.enabled false quic.enabled false && grep -q '"new_links":true,"users":\["alice"\]' "$SETUP/website.out" && [[ $(key_line) == "$KEY" ]]
 }

@@ -19,7 +19,7 @@ The repository contains source code only. You build the server and the app yours
 ## Set up a server
 
 > [!IMPORTANT]
-> Install the server package: it makes its own configuration and starts. Then add users and change settings, in one of two ways:
+> On a new server, `tools/install-server.sh` asks a few questions, installs everything and prints the first user's link. You can also install the server package yourself. Then add users and change settings, in one of two ways:
 >
 > 1. **On the server**, with `roommated` commands.
 > 2. **From the Roommate app** for macOS and iOS: **Servers → Add Server**. The app connects to the server over SSH.

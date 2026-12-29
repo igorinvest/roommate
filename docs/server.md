@@ -14,10 +14,41 @@ The app is built from source: see [Roommate for macOS and iOS](../apps/Roommate%
 ## Requirements
 
 - Debian 13 or Ubuntu 24.04 (or newer), on x86-64 or ARM64.
+- 2 GB of memory and 3 GB of free disk space to build Roommate on the server. A server that installs a [package built elsewhere](packages.md) can be smaller.
 - A public IPv4 address.
 - Root access over SSH.
 - For REALITY: a correct system clock. The server refuses a device whose clock differs from its own by more than 2 minutes, so that a recorded connection cannot be used again later. Most servers set their clock by themselves; `timedatectl` shows "System clock synchronized: yes". If not, run `sudo timedatectl set-ntp true`.
 - For some ways to connect: a domain name that points to the server, with a certificate for it (see [Choose how clients connect](#3-choose-how-clients-connect-optional)).
+
+## Install with the script
+
+On a server that you have just rented, one script does steps 1 and 2 below for you. It asks a few questions, shows what it will do, and changes nothing until you agree.
+
+```sh
+sudo apt install git
+git clone --recursive https://github.com/igorinvest/roommate roommate
+cd roommate
+sudo tools/install-server.sh
+```
+
+| It asks | You can choose |
+|---|---|
+| **Website:** what visitors without a key see | A website next to your server, which the script finds; one that you name, such as your own on another server; or none |
+| **Your existing website,** if this server has one on port 443 | Roommate takes another port and shows your site there too; or it stays behind your site, so that devices also use port 443. The script does not edit your web server's settings; for the second choice it shows the lines to add. |
+| **Address** | The server's public address, or a domain name that points to it |
+| **First user** | A name |
+| **Traffic** | Only the services in the server's list, or everything |
+| **Firewall** | Turn on `ufw` with only SSH, Roommate and what is already reachable; or leave it alone |
+| **Updates** | Let the server install security updates by itself |
+
+It then builds and installs Roommate, checks the result and prints the first user's import link. Building takes from several minutes to an hour, depending on the server. It needs 2 GB of memory and 3 GB of free disk space, and the script removes the build tools at the end. On a smaller server, [build the package](packages.md) on another machine, copy it and `tools/install-server.sh` to the server, and add `--package FILE`.
+
+> [!NOTE]
+> To find a website, the script asks up to 253 addresses next to your server for theirs: one connection each, one a second. Some providers may take this for unwanted scanning. If you are not sure, name a website yourself.
+
+If the script stops, fix what it says and run it again: it continues with the same answers. When it is finished, you can run it again to change something, for example `sudo tools/install-server.sh --website www.example.com`. To run it without questions, use its options: `tools/install-server.sh --help`.
+
+Then go on with [step 3](#3-choose-how-clients-connect-optional), if you want to change how clients connect. To do everything yourself, start here:
 
 ## 1. Build and install
 
@@ -28,6 +59,8 @@ Install the build tools. The build is tested on Debian 13 with these packages:
 ```sh
 sudo apt install git cmake clang patch
 ```
+
+The code needs clang 19 or newer. On Ubuntu 24.04, install `clang-19` instead of `clang`, and add `-DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19` to the first `cmake` command below.
 
 Get the source with its libraries, build it, and make the packages:
 

@@ -5,7 +5,7 @@ if(NOT TARGET roommate::server)
        ${CMAKE_CURRENT_SOURCE_DIR}/catalog_index_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/dns_proxy_test.cpp)
 endif()
 if(NOT TARGET roommated_lib)
-  list(REMOVE_ITEM ROOMMATE_UNIT_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/admin_json_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/usage_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/remote_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/setup_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/toml_edit_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/web_server_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/config_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/control_test.cpp
+  list(REMOVE_ITEM ROOMMATE_UNIT_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/admin_json_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/usage_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/remote_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/setup_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/site_finder_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/toml_edit_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/web_server_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/config_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/control_test.cpp
        ${CMAKE_CURRENT_SOURCE_DIR}/ranges_cli_test.cpp)
 endif()
 if(NOT TARGET roommate::client)

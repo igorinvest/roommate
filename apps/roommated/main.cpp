@@ -36,6 +36,7 @@
 #include "machine/cover_check.hpp"
 #include "machine/ports.hpp"
 #include "machine/relay.hpp"
+#include "machine/site_finder.hpp"
 #include "messages.hpp"
 #include "platform/linux/server_net.hpp"
 #include "proc.hpp"
@@ -84,6 +85,21 @@ int reality_check(const std::string& arg, const std::string& sni_arg) {
   return v.reached && v.warnings == 0 ? 0 : 1;
 }
 
+// Prints the websites found, one on each line.
+int reality_find(const std::string& arg) {
+  auto area = roommate::core::Ipv4Prefix::parse(arg.find('/') == std::string::npos ? arg + "/24" : arg);
+  const auto self = roommate::core::Ipv4::parse(arg.substr(0, arg.find('/')));
+  if (!area || !self || area->len < roommated::widest_search) {
+    std::fprintf(stderr, "error: expected this server's IPv4 address, or ADDRESS/LENGTH with a length from 24 to 32\n");
+    return exit_usage;
+  }
+  const auto found = roommated::find_sites(*area, *self, roommated::real_neighbourhood());
+  for (const auto& site : found) {
+    std::printf("%s\n", site.c_str());
+  }
+  return found.empty() ? 1 : exit_ok;
+}
+
 std::int64_t rss_kb() {
   std::FILE* f = std::fopen("/proc/self/status", "r");
   if (f == nullptr) {
@@ -104,6 +120,7 @@ int usage() {
   std::fprintf(
       stderr,
       "usage: roommated [-c CONFIG] [--check] [--net-params] [--reality-keygen] [--reality-check HOST[:PORT] [SNI]]\n"
+      "       roommated --reality-find ADDRESS[/LENGTH]\n"
       "       roommated [-c CONFIG] user list|add|config|link|relay|remove|enable|disable ... [--json]\n"
       "       roommated [-c CONFIG] config keys|get|set|unset|import-certificate ... [--json]\n"
       "       roommated [-c CONFIG] certificate\n"
@@ -206,6 +223,8 @@ static int run_main(int argc, char** argv) {
       std::printf("private_key = \"%s\"\npublic_key = \"%s\"\n", roommate::core::base64::encode(k.priv, true).c_str(),
                   roommate::core::base64::encode(k.pub, true).c_str());
       return exit_ok;
+    } else if (a == "--reality-find" && i + 2 == argc) {
+      return reality_find(argv[i + 1]);
     } else if (a == "--reality-check" && i + 1 < argc) {
       const std::string target = argv[++i];
       const std::string sni = i + 1 < argc && argv[i + 1][0] != '-' ? argv[++i] : "";
