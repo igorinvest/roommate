@@ -11,6 +11,7 @@
 #include "core/base/errc.hpp"
 #include "core/base/net.hpp"
 #include "core/io/loop.hpp"
+#include "core/io/socket.hpp"
 #include "core/wire/capsule.hpp"
 
 // What the client needs from the system it runs on. Each platform (src/platform/) has its own.
@@ -69,7 +70,7 @@ class SocketProtect {
 public:
   virtual ~SocketProtect() = default;
   virtual core::Status protect_endpoint(core::Ipv4 server) = 0;
-  virtual void protect_socket(int fd) {}
+  virtual void protect_socket(core::Socket fd) {}
   virtual void release() = 0;
   virtual core::Status reprotect(core::Ipv4 server) {
     release();

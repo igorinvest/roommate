@@ -8,11 +8,13 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-add_compile_options(-ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
+add_compile_options("$<$<NOT:$<COMPILE_LANGUAGE:ASM_NASM>>:-ffile-prefix-map=${CMAKE_SOURCE_DIR}=.;-ffile-prefix-map=${CMAKE_BINARY_DIR}=build>")
 
 option(ROOMMATE_BUILD_SERVER "Build the server library and roommated" ON)
 option(ROOMMATE_BUILD_CLIENT "Build the client library" ON)
 option(ROOMMATE_BUILD_CLI "Build the roommate client" ON)
+option(ROOMMATE_BUILD_APP_SERVICE "Build the background service of the app for Linux and Windows" ON)
+option(ROOMMATE_BUILD_APP "Build the app for Linux or Windows (needs Qt 6.8 or later) and its package" OFF)
 option(ROOMMATE_BUILD_TESTS "Build unit and end-to-end tests (on in the debug preset)" OFF)
 option(ROOMMATE_BUILD_FUZZ "Build fuzz targets (Clang with libFuzzer)" OFF)
 option(ROOMMATE_WERROR "Treat warnings in our code as errors" ON)
@@ -26,10 +28,17 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(ROOMMATE_LINUX ON)
 elseif(APPLE)
   set(ROOMMATE_APPLE ON)
+elseif(WIN32)
+  set(ROOMMATE_WINDOWS ON)
+  # Windows 10 or later, and headers without the parts that get in the way.
+  add_compile_definitions(_WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000006 UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 
 if(NOT ROOMMATE_LINUX)
   set(ROOMMATE_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+endif()
+if(ROOMMATE_WINDOWS)
+  set(ROOMMATE_BUILD_MANAGER OFF CACHE BOOL "" FORCE)
 endif()
 
 include(cmake/Options.cmake)
@@ -66,6 +75,10 @@ endif()
 
 if(ROOMMATE_BUILD_CLIENT)
   roommate_add(src/platform/common)
+endif()
+
+if(ROOMMATE_WINDOWS AND ROOMMATE_BUILD_CLIENT)
+  roommate_add(src/platform/windows)
 endif()
 
 # The utun client is macOS only; iOS has only the Network Extension (src/platform/apple).

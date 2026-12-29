@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Roommate
+GenericName=VPN
+Comment=Connect to your VPN server
+Exec=roommate-app %u
+Icon=roommate-app
+Terminal=false
+Categories=Network;
+Keywords=vpn;privacy;
+MimeType=x-scheme-handler/roommate;
+StartupNotify=true
+StartupWMClass=roommate-app

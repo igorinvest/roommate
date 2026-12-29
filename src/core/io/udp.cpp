@@ -2,10 +2,6 @@
 
 #include <array>
 
-#include <fcntl.h>
-#include <sys/socket.h>
-#include <unistd.h>
-
 namespace roommate::core {
 
 struct UdpSocket::State {
@@ -84,24 +80,23 @@ Result<std::unique_ptr<UdpSocket>> UdpSocket::connect(Loop& loop, const core::Ad
   s->state_->on_recv = std::move(on_recv);
   s->state_->handle.data = s->state_;
   const int family = remote.get()->sa_family;
-  int fd = ::socket(family, SOCK_DGRAM, 0);
-  if (fd < 0) {
+  const auto fd = open_socket(family, SOCK_DGRAM);
+  if (fd == no_socket) {
     delete s->state_;
     s->state_ = nullptr;
     return fail(Errc::socket);
   }
-  ::fcntl(fd, F_SETFD, FD_CLOEXEC);
   if (prepare) {
     prepare(fd);
   }
   if (uv_udp_init(loop.native(), &s->state_->handle) != 0) {
-    ::close(fd);
+    close_socket(fd);
     delete s->state_;
     s->state_ = nullptr;
     return fail(Errc::socket);
   }
   if (uv_udp_open(&s->state_->handle, fd) != 0) {
-    ::close(fd);
+    close_socket(fd);
     return fail(Errc::socket);
   }
   if (uv_udp_connect(&s->state_->handle, remote.get()) != 0) {

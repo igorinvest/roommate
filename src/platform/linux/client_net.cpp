@@ -13,6 +13,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "platform/common/tunnel_routes.hpp"
+
 namespace roommate::platform::lnx {
 
 using core::Errc;
@@ -21,14 +23,6 @@ using core::fail;
 namespace {
 
 constexpr const char* resolv_conf = "/etc/resolv.conf";
-
-// The two halves of all addresses of the same kind as `all`.
-std::array<core::Prefix, 2> halves_of(const core::Prefix& all) {
-  if (all.is_v4()) {
-    return {core::Ipv4Prefix{core::Ipv4{0}, 1}, core::Ipv4Prefix{core::Ipv4{0x80000000u}, 1}};
-  }
-  return {core::Ipv6Prefix{core::Ipv6{0}, 1}, core::Ipv6Prefix{core::Ipv6{core::uint128{1} << 127}, 1}};
-}
 
 std::string route_line(core::Ipv4 dst, const RouteInfo& via) {
   return "hostroute " + dst.str() + ' ' + (via.gateway ? via.gateway->str() : std::string("-")) + ' ' +
@@ -174,19 +168,6 @@ core::Status cleanup_from_state(const std::filesystem::path& state) {
   return {};
 }
 
-std::vector<core::Prefix> ranges_to_prefixes(const std::vector<core::capsule::IpRange>& ranges) {
-  std::vector<core::Prefix> out;
-  for (const auto& p : core::capsule::from_ip_ranges(ranges).to_prefixes()) {
-    if (p.len == 0) {
-      const auto halves = halves_of(p);
-      out.insert(out.end(), halves.begin(), halves.end());
-    } else {
-      out.push_back(p);
-    }
-  }
-  return out;
-}
-
 core::Result<int> ClientPacketIO::open(unsigned mtu) {
   auto t = open_tun(name_);
   if (!t) {
@@ -258,13 +239,7 @@ core::Status ClientNetwork::set_routes(const std::string& ifname, std::vector<co
   if (!ipv6_) {
     std::erase_if(next, [](const core::Prefix& p) { return p.addr.is_v6(); });
   }
-  const auto all_of = [&next](const core::Prefix& all) {
-    const auto halves = halves_of(all);
-    return std::all_of(halves.begin(), halves.end(), [&next](const core::Prefix& half) {
-      return std::find(next.begin(), next.end(), half) != next.end();
-    });
-  };
-  const bool block = all_of(core::Ipv4Prefix{}) && !all_of(core::Ipv6Prefix{});
+  const bool block = leave_ipv6_out(next);
   // Before the new routes: it would take away those for the same addresses.
   if (!block && ipv6_blocked_) {
     if (auto s = block_ipv6(false); !s) {

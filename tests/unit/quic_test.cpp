@@ -5,9 +5,6 @@
 #include <fstream>
 #include <map>
 
-#include <arpa/inet.h>
-#include <netinet/in.h>
-
 #include <openssl/ec_key.h>
 #include <openssl/evp.h>
 #include <openssl/obj.h>
@@ -17,6 +14,7 @@
 
 #include "core/base/crypto.hpp"
 #include "core/base/pin.hpp"
+#include "core/io/socket.hpp"
 #include "core/io/stream_window.hpp"
 #include "core/io/udp.hpp"
 #include "core/quic/quic.hpp"

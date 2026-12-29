@@ -1,7 +1,5 @@
 #include "client/dns/dns_intercept.hpp"
 
-#include <arpa/inet.h>
-
 #include "core/dns/dns.hpp"
 #include "core/io/udp.hpp"
 
@@ -23,7 +21,7 @@ struct DnsIntercept::Pending {
   std::unique_ptr<core::Timer> timer;
 };
 
-DnsIntercept::DnsIntercept(core::Loop& loop, std::function<void(int)> protect,
+DnsIntercept::DnsIntercept(core::Loop& loop, core::ProtectSocket protect,
                            std::function<void(std::span<const std::uint8_t>)> to_tun)
     : loop_(loop), protect_(std::move(protect)), to_tun_(std::move(to_tun)) {}
 

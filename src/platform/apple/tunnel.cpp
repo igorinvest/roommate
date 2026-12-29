@@ -14,11 +14,10 @@
 
 #include "client/client.hpp"
 #include "client/connection/ws_client.hpp"
-#include "client/profile/import_link.hpp"
 #include "client/profile/profile.hpp"
 #include "core/base/ranges.hpp"
-#include "core/tunnel/shaping.hpp"
 #include "messages.hpp"
+#include "tunnel_setup.hpp"
 
 #if TARGET_OS_OSX
 #include "platform/macos/dns.hpp"
@@ -134,30 +133,6 @@ private:
   std::string out_;
   bool first_ = true;
 };
-
-std::string profile_error_text(const client::ProfileError& e) {
-  std::string what;
-  switch (e.problem) {
-    case client::ProfileProblem::syntax:
-      return "the profile is not valid TOML (line " + std::to_string(e.line) + ")";
-    case client::ProfileProblem::required:
-      what = "is missing";
-      break;
-    case client::ProfileProblem::wrong_type:
-      what = "has the wrong type";
-      break;
-    case client::ProfileProblem::out_of_range:
-      what = "is out of range";
-      break;
-    case client::ProfileProblem::not_a_choice:
-      what = "is not one of the allowed values";
-      break;
-    case client::ProfileProblem::bad_format:
-      what = "is malformed";
-      break;
-  }
-  return "the profile's \"" + e.key + "\" " + what;
-}
 
 class Tunnel;
 
@@ -338,47 +313,33 @@ const char* state_name(client::ClientState s) {
   return "stopped";
 }
 
-// ": why the connection closed", with the number for errors whose words do not hold it.
-std::string closed_words(std::span<const roommate::log::LogField> fields) {
-  using client::WsClose;
-  auto why = WsClose::none;
-  int detail = 0;
-  for (const auto& f : fields) {
-    if (const auto* i = std::get_if<std::int64_t>(&f.value)) {
-      if (f.key == roommate::log::Field::reason) {
-        why = static_cast<WsClose>(*i);
-      } else if (f.key == roommate::log::Field::code) {
-        detail = static_cast<int>(*i);
+roommate::app::TunnelChoices choices_from(const rm_options* options) {
+  roommate::app::TunnelChoices c;
+  if (options == nullptr) {
+    return c;
+  }
+  if (options->routing == RM_ROUTING_FULL) {
+    c.routing = client::Routing::full;
+  } else if (options->routing == RM_ROUTING_LISTED) {
+    c.routing = client::Routing::listed;
+  }
+  if (options->path == RM_PATH_STREAMS) {
+    c.path = client::DataPath::stream;
+  } else if (options->path == RM_PATH_TUNNEL) {
+    c.path = client::DataPath::packet;
+  }
+  c.way = client::way_from(options->way != nullptr ? options->way : "");
+  c.ways = options->ways != nullptr ? options->ways : "";
+  c.quic = options->no_quic == 0;
+  if (options->has_services != 0) {
+    c.services.emplace();
+    for (std::size_t i = 0; i < options->service_count; ++i) {
+      if (options->services[i] != nullptr) {
+        c.services->emplace_back(options->services[i]);
       }
     }
   }
-  const auto words = client::close_text(why, detail);
-  if (words.empty()) {
-    return " by this device";
-  }
-  const bool told = detail == 0 || why == WsClose::upgrade_failed || why == WsClose::refused;
-  return ": " + words + (told ? "" : " (code " + std::to_string(detail) + ')');
-}
-
-std::string log_line(roommate::log::Event e, std::span<const roommate::log::LogField> fields) {
-  std::string s = roommate::app::event_text(e);
-  if (e == roommate::log::Event::client_disconnected) {
-    return s + closed_words(fields);
-  }
-  for (const auto& f : fields) {
-    if (const auto* i = std::get_if<std::int64_t>(&f.value)) {
-      if (f.key == roommate::log::Field::addr) {
-        s += ' ' + core::Ipv4{static_cast<std::uint32_t>(*i)}.str();
-      } else if (f.key == roommate::log::Field::code) {
-        s += std::string(": ") + roommate::app::errc_text(static_cast<core::Errc>(*i));
-      } else {
-        s += std::string(" ") + roommate::app::field_name(f.key) + '=' + std::to_string(*i);
-      }
-    } else if (const auto* t = std::get_if<std::string_view>(&f.value)) {
-      s += std::string(" ") + roommate::app::field_name(f.key) + '=' + std::string(*t);
-    }
-  }
-  return s;
+  return c;
 }
 
 }
@@ -396,7 +357,7 @@ extern "C" {
 char* rm_profile_check(const char* profile_text, const char* ways, char** summary_json) {
   auto p = client::parse_profile(profile_text != nullptr ? profile_text : "");
   if (!p) {
-    return dup(profile_error_text(p.error()));
+    return dup(roommate::app::profile_error_text(p.error()));
   }
   if (ways != nullptr) {
     (void)client::use_ways(*p, ways);
@@ -428,13 +389,9 @@ char* rm_profile_check(const char* profile_text, const char* ways, char** summar
 }
 
 char* rm_import_link_parse(const char* link, char** error) {
-  auto text = client::import_link::parse(link != nullptr ? link : "");
+  auto text = roommate::app::profile_from_link(link != nullptr ? link : "");
   if (!text) {
-    set(error, "not a Roommate import link (it starts with " + std::string(client::import_link::prefix) + ")");
-    return nullptr;
-  }
-  if (auto p = client::parse_profile(*text); !p) {
-    set(error, profile_error_text(p.error()));
+    set(error, text.error());
     return nullptr;
   }
   return dup(*text);
@@ -443,46 +400,11 @@ char* rm_import_link_parse(const char* link, char** error) {
 rm_tunnel* rm_tunnel_create(const char* profile_text, const rm_options* options, rm_callbacks callbacks, char** error) {
   auto p = client::parse_profile(profile_text != nullptr ? profile_text : "");
   if (!p) {
-    set(error, profile_error_text(p.error()));
+    set(error, roommate::app::profile_error_text(p.error()));
     return nullptr;
   }
-  if (options != nullptr) {
-    if (options->routing == RM_ROUTING_FULL) {
-      p->routing = client::Routing::full;
-    } else if (options->routing == RM_ROUTING_LISTED) {
-      p->routing = client::Routing::listed;
-    }
-    if (options->path == RM_PATH_STREAMS) {
-      p->data_path = client::DataPath::stream;
-    } else if (options->path == RM_PATH_TUNNEL) {
-      p->data_path = client::DataPath::packet;
-    }
-    if (options->ways != nullptr) {
-      (void)client::use_ways(*p, options->ways);
-    }
-    if (options->no_quic != 0 && p->websocket) {
-      p->websocket->quic = false;
-    }
-    if (options->way != nullptr) {
-      if (auto w = client::way_from(options->way)) {
-        const auto ways = p->ways();
-        if (std::find(ways.begin(), ways.end(), *w) != ways.end()) {
-          p->way = w;
-        }
-      }
-    }
-    if (options->has_services != 0) {
-      p->services.clear();
-      for (std::size_t i = 0; i < options->service_count; ++i) {
-        if (options->services[i] != nullptr) {
-          p->services.emplace_back(options->services[i]);
-        }
-      }
-    }
-  }
-  auto settings = client::settings_from(*p);
-  // The extension has no file system of the user's: a CA file cannot be read there.
-  settings.ca_file.clear();
+  roommate::app::apply_choices(*p, choices_from(options));
+  auto settings = roommate::app::tunnel_settings(*p);
   if (options != nullptr && options->ask_seconds != 0) {
     settings.catalog_only = true;
     settings.time_limit_s = options->ask_seconds;
@@ -509,8 +431,7 @@ rm_tunnel* rm_tunnel_create(const char* profile_text, const rm_options* options,
     Json j;
     j.open('{').key("state").value(state_name(s.state));
     j.key("address").value(s.address.value != 0 ? s.address.str() : "");
-    const char* transport = s.transport == core::transport::Use::quic ? "quic" : (raw->reality ? "reality" : "ws");
-    j.key("transport").value(transport);
+    j.key("transport").value(roommate::app::transport_name(s, raw->reality));
     j.key("error").value(s.error == core::Errc::ok ? "" : roommate::app::errc_text(s.error));
     j.key("problem").value(client::close_text(s.closed, s.closed_detail)).key("attempt").num(s.attempt).close('}');
     raw->cb.status(raw->cb.context, j.text().c_str());
@@ -536,14 +457,11 @@ rm_tunnel* rm_tunnel_create(const char* profile_text, const rm_options* options,
   };
   cb.log = [raw](roommate::log::Level level, roommate::log::Event e, std::span<const roommate::log::LogField> fields) {
     if (raw->cb.log != nullptr) {
-      raw->cb.log(raw->cb.context, static_cast<int>(level), log_line(e, fields).c_str());
+      raw->cb.log(raw->cb.context, static_cast<int>(level), roommate::app::tunnel_log_line(e, fields).c_str());
     }
   };
 
-  std::shared_ptr<core::TrafficShaping> shaping;
-  if (p->chosen() == client::Way::reality && p->reality->shaping && settings.reality) {
-    shaping = core::make_shaping_reality(core::shaping_params(settings.reality->public_key));
-  }
+  auto shaping = roommate::app::tunnel_shaping(*p, settings);
   auto c = client::Client::create(std::move(settings), std::move(platform), std::move(cb), shaping);
   if (!c) {
     set(error, roommate::app::errc_text(c.error()));
@@ -600,13 +518,7 @@ void rm_tunnel_woke(rm_tunnel* t) {
 
 void rm_tunnel_free(rm_tunnel* t) { delete t; }
 
-const char* rm_error_text(int code) {
-  if (rm_error_is_login(code) != 0) {
-    return "The server did not accept this profile. Your access was removed, or the import link is out of date. "
-           "Ask whoever runs the server for a new link.";
-  }
-  return roommate::app::errc_text(static_cast<core::Errc>(code));
-}
+const char* rm_error_text(int code) { return roommate::app::tunnel_end_text(static_cast<core::Errc>(code)); }
 
 int rm_error_is_login(int code) { return code == static_cast<int>(core::Errc::auth_failed) ? 1 : 0; }
 

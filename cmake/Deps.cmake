@@ -57,6 +57,11 @@ if(ROOMMATE_BUILD_CLIENT)
   target_compile_options(roommate_lwip PRIVATE -w)
 endif()
 
+if(ROOMMATE_WINDOWS)
+  # BoringSSL would add -pthread, which its assembler reads as "include the file thread". The compiler does not need it.
+  find_package(Threads REQUIRED)
+  set_target_properties(Threads::Threads PROPERTIES INTERFACE_COMPILE_OPTIONS "")
+endif()
 roommate_patched_tree(boringssl ${ROOMMATE_TP}/patches/boringssl-session-id-cb.patch "include;ssl" ROOMMATE_BORINGSSL)
 set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
 roommate_quiet_subdirectory(${ROOMMATE_BORINGSSL} ${CMAKE_BINARY_DIR}/third_party/boringssl EXCLUDE_FROM_ALL)

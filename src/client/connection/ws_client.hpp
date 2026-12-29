@@ -16,6 +16,7 @@
 #include "core/base/lifetime.hpp"
 #include "core/base/net.hpp"
 #include "core/io/loop.hpp"
+#include "core/io/socket.hpp"
 #include "core/io/streams.hpp"
 #include "core/io/tcp.hpp"
 #include "core/reality/reality.hpp"
@@ -57,7 +58,7 @@ public:
     std::function<void(WsClose, int)> on_close;
   };
 
-  WsClient(core::Loop& loop, WsTarget target, Callbacks cb, std::function<void(int fd)> protect = nullptr);
+  WsClient(core::Loop& loop, WsTarget target, Callbacks cb, core::ProtectSocket protect = nullptr);
   ~WsClient();
   WsClient(const WsClient&) = delete;
   WsClient& operator=(const WsClient&) = delete;
@@ -118,7 +119,7 @@ private:
   Callbacks cb_;
   std::function<std::size_t(std::size_t, std::size_t)> stream_padding_;
   std::uint64_t padding_type_ = 0x2b7e5ad1;
-  std::function<void(int)> protect_;
+  core::ProtectSocket protect_;
   State state_ = State::idle;
   std::unique_ptr<core::TcpStream> tcp_;
   SSL_CTX* ctx_ = nullptr;

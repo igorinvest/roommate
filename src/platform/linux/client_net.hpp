@@ -13,9 +13,6 @@
 
 namespace roommate::platform::lnx {
 
-// For routes: the whole of IPv4 or IPv6 comes as two halves, which leave the default route as it is.
-std::vector<core::Prefix> ranges_to_prefixes(const std::vector<core::capsule::IpRange>& ranges);
-
 core::Status cleanup_from_state(const std::filesystem::path& state);
 
 class ClientPacketIO final : public client::PacketIO {

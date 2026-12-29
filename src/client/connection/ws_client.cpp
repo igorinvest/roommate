@@ -4,12 +4,6 @@
 #include <cstring>
 #include <ctime>
 
-#include <fcntl.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <sys/socket.h>
-#include <unistd.h>
-
 #include <openssl/bio.h>
 #include <openssl/err.h>
 #include <openssl/sha.h>
@@ -32,7 +26,7 @@ constexpr std::string_view ws_guid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
 }
 
-WsClient::WsClient(core::Loop& loop, WsTarget target, Callbacks cb, std::function<void(int)> protect)
+WsClient::WsClient(core::Loop& loop, WsTarget target, Callbacks cb, core::ProtectSocket protect)
     : loop_(loop), target_(std::move(target)), cb_(std::move(cb)), protect_(std::move(protect)) {
   if (target_.sni.empty()) {
     target_.sni = target_.host;
@@ -76,7 +70,7 @@ void WsClient::on_connected(int status) {
   {
     // Unsent bytes wait in the HTTP/2 session, where the tunnel goes first.
     const int lowat = core::h2::socket_unsent;
-    if (const int fd = tcp_->fd(); fd >= 0) {
+    if (const auto fd = tcp_->fd(); fd != core::no_socket) {
       (void)::setsockopt(fd, IPPROTO_TCP, TCP_NOTSENT_LOWAT, &lowat, sizeof lowat);
     }
   }

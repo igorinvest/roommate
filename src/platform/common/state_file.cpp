@@ -2,7 +2,9 @@
 
 #include <fstream>
 
+#ifndef _WIN32
 #include <sys/stat.h>
+#endif
 
 namespace roommate::platform {
 
@@ -11,7 +13,9 @@ void StateFile::add(const std::string& line) {
   std::ofstream f(path_, std::ios::app);
   f << line << '\n';
   f.flush();
+#ifndef _WIN32
   ::chmod(path_.c_str(), 0600);
+#endif
 }
 
 void StateFile::remove(const std::string& line) {

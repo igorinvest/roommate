@@ -122,3 +122,9 @@ The app manages a server with the same commands. It connects over SSH, runs them
 ## The app on Apple devices
 
 On macOS and iOS the system runs the tunnel in a process of its own, apart from the app. That process holds the client. So the VPN stays on when the app is closed, and the app only asks it for its state and passes on what the user chooses.
+
+## The app on Linux and Windows
+
+The app on Linux and Windows is divided the same way. A background service holds the client and runs with the rights to change the network. The window runs as the user, without special rights, and exchanges short messages with the service. For each request the service asks the system whether that user may do it: the person at the computer may connect and disconnect, and adding a profile needs an administrator.
+
+Windows needs more than Linux to keep DNS inside the VPN. It may ask the DNS servers of several networks at once and take the first answer, so a system rule sends every lookup to Roommate. When all traffic goes through the VPN, lookups that go around it are also blocked.

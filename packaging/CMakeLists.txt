@@ -1,3 +1,6 @@
+if(ROOMMATE_WINDOWS AND TARGET roommate-app)
+  include(app/windows.cmake)
+endif()
 if(NOT ROOMMATE_LINUX)
   return()
 endif()
@@ -18,6 +21,15 @@ if(ROOMMATE_BUILD_SERVER)
 endif()
 if(TARGET roommate)
   list(APPEND CPACK_COMPONENTS_ALL client)
+endif()
+if(TARGET roommate-app)
+  set(_app ${_pkg}/app)
+  install(FILES ${_app}/roommate-app.service DESTINATION lib/systemd/system COMPONENT app)
+  install(FILES ${_app}/org.roommate.vpn.policy DESTINATION share/polkit-1/actions COMPONENT app)
+  install(FILES ${_app}/roommate-app.desktop DESTINATION share/applications COMPONENT app)
+  install(FILES "${PROJECT_SOURCE_DIR}/apps/Roommate Qt/icons/roommate-app.svg"
+          DESTINATION share/icons/hicolor/scalable/apps COMPONENT app)
+  list(APPEND CPACK_COMPONENTS_ALL app)
 endif()
 
 set(CPACK_GENERATOR DEB)
@@ -40,6 +52,7 @@ if(NOT _deb_arch)
 endif()
 set(CPACK_DEBIAN_SERVER_FILE_NAME roommate-server_${_deb_arch}.deb)
 set(CPACK_DEBIAN_CLIENT_FILE_NAME roommate-client_${_deb_arch}.deb)
+set(CPACK_DEBIAN_APP_FILE_NAME roommate-app_${_deb_arch}.deb)
 set(CPACK_STRIP_FILES ON)
 set(CPACK_DEBIAN_PACKAGE_CONTROL_STRICT_PERMISSION ON)
 
@@ -51,5 +64,15 @@ set(CPACK_COMPONENT_SERVER_DESCRIPTION "Roommate VPN server\nSelf-hosted VPN ser
 
 set(CPACK_DEBIAN_CLIENT_PACKAGE_NAME roommate-client)
 set(CPACK_COMPONENT_CLIENT_DESCRIPTION "Roommate VPN client\nCommand-line client for a Roommate VPN server.")
+
+set(CPACK_DEBIAN_APP_PACKAGE_NAME roommate-app)
+# The Qt modules that are loaded while the app runs, which the search for libraries does not find.
+string(JOIN ", " CPACK_DEBIAN_APP_PACKAGE_DEPENDS
+  systemd polkitd qt6-svg-plugins qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-dialogs
+  qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript
+  qml6-module-qtcore)
+set(CPACK_DEBIAN_APP_PACKAGE_RECOMMENDS "qt6-wayland")
+set(CPACK_DEBIAN_APP_PACKAGE_CONTROL_EXTRA ${_pkg}/app/postinst ${_pkg}/app/prerm ${_pkg}/app/postrm)
+set(CPACK_COMPONENT_APP_DESCRIPTION "Roommate VPN app\nConnects this computer to a Roommate VPN server.")
 
 include(CPack)

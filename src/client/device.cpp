@@ -1,6 +1,8 @@
 #include "client/device.hpp"
 
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 
 namespace roommate::client {
 
@@ -11,11 +13,18 @@ constexpr int read_batch = 64;
 
 }
 
+#ifdef _WIN32
+// Windows has no descriptors to read packets from: its interface is a PacketFlow.
+long PacketIO::read(int, std::span<std::uint8_t>) { return -1; }
+
+bool PacketIO::write(int, std::span<const std::uint8_t>) { return false; }
+#else
 long PacketIO::read(int fd, std::span<std::uint8_t> out) { return ::read(fd, out.data(), out.size()); }
 
 bool PacketIO::write(int fd, std::span<const std::uint8_t> packet) {
   return ::write(fd, packet.data(), packet.size()) == static_cast<long>(packet.size());
 }
+#endif
 
 core::Status Device::open(unsigned mtu) {
   if (platform_.packets) {

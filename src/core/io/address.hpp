@@ -1,8 +1,7 @@
 #pragma once
 
-#include <sys/socket.h>
-
 #include "core/base/net.hpp"
+#include "core/io/socket.hpp"
 
 namespace roommate::core {
 

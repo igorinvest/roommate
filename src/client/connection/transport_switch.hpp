@@ -27,7 +27,7 @@ public:
 
   // `settings`, `tunnel` and `streams` must outlive this object.
   TransportSwitch(core::Loop& loop, const ClientSettings& settings, core::Tunnel& tunnel, StreamRouting& streams,
-                  std::function<void(int)> protect, Hooks hooks);
+                  core::ProtectSocket protect, Hooks hooks);
 
   // Signed in over `ws`. A session that was resumed keeps the QUIC connection it has.
   void attach(WsClient& ws, bool resumed, bool streams_offered, unsigned mtu);

@@ -1,23 +1,27 @@
 #include <gtest/gtest.h>
 
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <unistd.h>
-
 #include <chrono>
+#include <cstddef>
 #include <string>
 #include <thread>
 #include <utility>
 
 #include "client/connection/ws_client.hpp"
+#include "core/io/socket.hpp"
 
 namespace {
 
 using roommate::client::WsClose;
+#ifdef _WIN32
+using SendSize = int;
+#else
+using SendSize = std::size_t;
+#endif
 
 // What the client reports when a web server answers its request for a WebSocket with `answer`.
 std::pair<WsClose, int> closed_after(const std::string& answer) {
-  const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
+  auto loop = roommate::core::Loop::create();  // first: on Windows it makes sockets work
+  const auto listener = roommate::core::open_socket(AF_INET, SOCK_STREAM);
   sockaddr_in sa{};
   sa.sin_family = AF_INET;
   sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -26,24 +30,24 @@ std::pair<WsClose, int> closed_after(const std::string& answer) {
   EXPECT_EQ(::listen(listener, 1), 0);
   EXPECT_EQ(::getsockname(listener, reinterpret_cast<sockaddr*>(&sa), &len), 0);
   std::thread web_server([&] {
-    const int c = ::accept(listener, nullptr, nullptr);
+    const auto c = ::accept(listener, nullptr, nullptr);
     std::string request;
     char buf[2048];
     while (request.find("\r\n\r\n") == std::string::npos) {
-      const auto n = ::read(c, buf, sizeof buf);
+      const auto n = ::recv(c, buf, sizeof buf, 0);
       if (n <= 0) {
         break;
       }
       request.append(buf, static_cast<std::size_t>(n));
     }
-    EXPECT_EQ(::write(c, answer.data(), answer.size()), static_cast<ssize_t>(answer.size()));
+    EXPECT_EQ(static_cast<std::size_t>(::send(c, answer.data(), static_cast<SendSize>(answer.size()), 0)),
+              answer.size());
     // Until the client has closed.
-    while (::read(c, buf, sizeof buf) > 0) {
+    while (::recv(c, buf, sizeof buf, 0) > 0) {
     }
-    ::close(c);
+    roommate::core::close_socket(c);
   });
 
-  auto loop = roommate::core::Loop::create();
   EXPECT_TRUE(loop);
   roommate::client::WsTarget target;
   target.host = "127.0.0.1";
@@ -61,7 +65,7 @@ std::pair<WsClose, int> closed_after(const std::string& answer) {
     (*loop)->run();
   }
   web_server.join();
-  ::close(listener);
+  roommate::core::close_socket(listener);
   return out;
 }
 

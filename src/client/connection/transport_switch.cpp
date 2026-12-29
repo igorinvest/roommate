@@ -12,7 +12,7 @@ using core::transport::TransportMachine;
 using core::transport::Use;
 
 TransportSwitch::TransportSwitch(core::Loop& loop, const ClientSettings& settings, core::Tunnel& tunnel,
-                                 StreamRouting& streams, std::function<void(int)> protect, Hooks hooks)
+                                 StreamRouting& streams, core::ProtectSocket protect, Hooks hooks)
     : loop_(loop),
       settings_(settings),
       tunnel_(tunnel),

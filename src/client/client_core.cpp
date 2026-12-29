@@ -5,10 +5,6 @@
 #include <utility>
 #include <variant>
 
-#include <netdb.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
-
 #include "core/base/base64.hpp"
 #include "core/wire/auth.hpp"
 
@@ -82,7 +78,20 @@ ClientCore::ClientCore(ClientSettings settings, Platform platform, ClientCallbac
               .switched = [this] { on_switched(); },
               .quic_failed = [this](Errc e) { log(Level::warn, Event::client_transport, {{Field::code, e}}); }}) {}
 
-ClientCore::~ClientCore() { shut_down(); }
+// Calls that came after the run are still in the queue. The loop takes them as it is destroyed, when the rest of this
+// object is gone.
+ClientCore::~ClientCore() {
+  shut_down();
+  lifetime_.end();
+}
+
+void ClientCore::post(core::Loop::Task task) {
+  loop_->post([alive = lifetime_.watch(), task = std::move(task)] {
+    if (alive) {
+      task();
+    }
+  });
+}
 
 core::Status ClientCore::run() {
   auto ip = resolve(settings_.server);
@@ -114,16 +123,16 @@ core::Status ClientCore::run() {
 }
 
 void ClientCore::stop() {
-  loop_->post([this] { finish(Errc::ok); });
+  post([this] { finish(Errc::ok); });
 }
 
 void ClientCore::woke() {
-  loop_->post([this] { check_connection(); });
+  post([this] { check_connection(); });
 }
 
 void ClientCore::select(std::vector<std::string> services) {
-  loop_->post([this, services = std::move(services)]() mutable {
-    settings_.services = std::move(services);
+  post([this, services = std::move(services)] {
+    settings_.services = services;
     dns_relay_.set_names(chosen_names(catalog_, settings_.services));
     if (phase_ == Phase::tunnel && settings_.routing == Routing::listed) {
       send(proto::RouteSelect{settings_.services});
@@ -178,11 +187,11 @@ WsTarget ClientCore::target() const {
   return t;
 }
 
-std::function<void(int)> ClientCore::protector() const {
+core::ProtectSocket ClientCore::protector() const {
   if (!platform_.protect) {
     return nullptr;
   }
-  return [protect = platform_.protect](int fd) { protect->protect_socket(fd); };
+  return [protect = platform_.protect](core::Socket fd) { protect->protect_socket(fd); };
 }
 
 void ClientCore::on_open() {

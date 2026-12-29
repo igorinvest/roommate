@@ -2,7 +2,7 @@
 
 `logo.svg` is the source: one black path. Every other file here, and the app's icon and logos in
 `apps/Roommate Swift/Roommate VPN/Assets.xcassets` and those in
-`apps/Roommate Browser/common/icons`, is made from it. After
+`apps/Roommate Browser/common/icons` and `apps/Roommate Qt/icons`, is made from it. After
 changing the logo or a colour, make them again in every size.
 
 | | Colour | Background (icon, top → bottom) |

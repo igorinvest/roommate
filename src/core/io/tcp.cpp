@@ -2,9 +2,9 @@
 
 #include <vector>
 
+#ifndef _WIN32
 #include <fcntl.h>
-#include <sys/socket.h>
-#include <unistd.h>
+#endif
 
 namespace roommate::core {
 
@@ -41,6 +41,9 @@ struct ShutdownReq {
 
 uv_stream_t* stream_of(StreamState* s) { return reinterpret_cast<uv_stream_t*>(&s->handle); }
 
+// Windows has two types for this, a handle and a number.
+Socket socket_of(uv_os_fd_t fd) { return (Socket)fd; }
+
 void close_state(StreamState* s) {
   s->open = false;
   s->reader = {};
@@ -63,7 +66,7 @@ void start_reading(StreamState* s) {
       [](uv_handle_t* h, std::size_t, uv_buf_t* buf) {
         auto* st = static_cast<StreamState*>(h->data);
         buf->base = st->buffer.data();
-        buf->len = st->buffer.size();
+        buf->len = static_cast<decltype(buf->len)>(st->buffer.size());
       },
       [](uv_stream_t* h, ssize_t n, const uv_buf_t* buf) {
         auto* st = static_cast<StreamState*>(h->data);
@@ -97,14 +100,13 @@ Result<std::unique_ptr<TcpStream>> TcpStream::connect(Loop& loop, const Address&
   }
   s->state_ = st;
   if (prepare) {
-    const int fd = ::socket(to.get()->sa_family, SOCK_STREAM, 0);
-    if (fd < 0) {
+    const auto fd = open_socket(to.get()->sa_family, SOCK_STREAM);
+    if (fd == no_socket) {
       return fail(Errc::socket);
     }
-    ::fcntl(fd, F_SETFD, FD_CLOEXEC);
     prepare(fd);
     if (uv_tcp_open(&st->handle, fd) != 0) {
-      ::close(fd);
+      close_socket(fd);
       return fail(Errc::socket);
     }
   }
@@ -211,12 +213,12 @@ std::size_t TcpStream::queued() const noexcept {
   return state_ == nullptr ? 0 : uv_stream_get_write_queue_size(reinterpret_cast<const uv_stream_t*>(&state_->handle));
 }
 
-int TcpStream::fd() const noexcept {
-  uv_os_fd_t fd = -1;
+Socket TcpStream::fd() const noexcept {
+  uv_os_fd_t fd{};
   if (state_ == nullptr || uv_fileno(reinterpret_cast<const uv_handle_t*>(&state_->handle), &fd) != 0) {
-    return -1;
+    return no_socket;
   }
-  return fd;
+  return socket_of(fd);
 }
 
 struct TcpListener::State {
@@ -268,12 +270,12 @@ void TcpListener::close() {
   state_ = nullptr;
 }
 
-int TcpListener::fd() const noexcept {
-  uv_os_fd_t fd = -1;
+Socket TcpListener::fd() const noexcept {
+  uv_os_fd_t fd{};
   if (state_ == nullptr || uv_fileno(reinterpret_cast<const uv_handle_t*>(&state_->handle), &fd) != 0) {
-    return -1;
+    return no_socket;
   }
-  return fd;
+  return socket_of(fd);
 }
 
 Result<std::unique_ptr<TcpStream>> TcpStream::accept(Loop& loop, TcpListener& listener) {
@@ -295,32 +297,34 @@ Result<std::unique_ptr<TcpStream>> TcpStream::accept(Loop& loop, TcpListener& li
   return s;
 }
 
-Result<std::unique_ptr<TcpStream>> TcpStream::adopt(Loop& loop, int fd) {
+Result<std::unique_ptr<TcpStream>> TcpStream::adopt(Loop& loop, Socket fd) {
   std::unique_ptr<TcpStream> s(new TcpStream());
   auto* st = new State();
   st->handle.data = st;
   if (uv_tcp_init(loop.native(), &st->handle) != 0) {
     delete st;
-    ::close(fd);
+    close_socket(fd);
     return fail(Errc::socket);
   }
   s->state_ = st;
   if (uv_tcp_open(&st->handle, fd) != 0) {
-    ::close(fd);
+    close_socket(fd);
     return fail(Errc::socket);
   }
   uv_tcp_nodelay(&st->handle, 1);
   return s;
 }
 
-Result<int> TcpListener::accept_socket(Loop& loop) {
+#ifndef _WIN32
+Result<Socket> TcpListener::accept_socket(Loop& loop) {
   auto stream = TcpStream::accept(loop, *this);
   if (!stream) {
     return fail(stream.error());
   }
   // The stream closes its own descriptor when it goes; the connection stays open through this one.
   const int fd = ::fcntl((*stream)->fd(), F_DUPFD_CLOEXEC, 0);
-  return fd < 0 ? Result<int>(fail(Errc::socket)) : Result<int>(fd);
+  return fd < 0 ? Result<Socket>(fail(Errc::socket)) : Result<Socket>(fd);
 }
+#endif
 
 }

@@ -17,7 +17,7 @@ class TcpListener;
 class TcpStream {
 public:
   using Done = std::function<void(int status)>;
-  using PrepareFn = std::function<void(int fd)>;
+  using PrepareFn = ProtectSocket;
 
   struct Reader {
     std::function<void(std::span<const std::uint8_t>)> data;
@@ -28,7 +28,7 @@ public:
                                                     PrepareFn prepare = nullptr);
   static Result<std::unique_ptr<TcpStream>> accept(Loop& loop, TcpListener& listener);
   // Takes over a connected socket; it is closed even when this fails.
-  static Result<std::unique_ptr<TcpStream>> adopt(Loop& loop, int fd);
+  static Result<std::unique_ptr<TcpStream>> adopt(Loop& loop, Socket fd);
   ~TcpStream();
   TcpStream(const TcpStream&) = delete;
   TcpStream& operator=(const TcpStream&) = delete;
@@ -42,7 +42,7 @@ public:
   void close();
   bool closed() const noexcept;
   std::size_t queued() const noexcept;
-  int fd() const noexcept;
+  Socket fd() const noexcept;
 
   struct State;
 
@@ -61,10 +61,12 @@ public:
   TcpListener& operator=(const TcpListener&) = delete;
 
   Status listen(int backlog, Accept on_connection);
+#ifndef _WIN32
   // The waiting connection as a socket of the caller's, which nothing has read from yet.
-  Result<int> accept_socket(Loop& loop);
+  Result<Socket> accept_socket(Loop& loop);
+#endif
   void close();
-  int fd() const noexcept;
+  Socket fd() const noexcept;
 
   struct State;
 

@@ -14,6 +14,7 @@
 #include "core/base/net.hpp"
 #include "core/io/address.hpp"
 #include "core/io/loop.hpp"
+#include "core/io/socket.hpp"
 #include "core/io/udp.hpp"
 #include "core/wire/proto.hpp"
 
@@ -25,7 +26,7 @@ std::optional<std::vector<std::string>> chosen_names(const std::optional<core::p
 class DnsRelay {
 public:
   struct Hooks {
-    std::function<void(int)> protect;
+    core::ProtectSocket protect;
     std::function<bool()> tunnel_up;
     std::function<bool(std::span<const std::uint8_t>)> to_tunnel;
     std::function<void(std::span<const std::uint8_t>)> to_tun;

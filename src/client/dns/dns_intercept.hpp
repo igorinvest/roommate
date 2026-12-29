@@ -12,6 +12,7 @@
 #include "core/base/lifetime.hpp"
 #include "core/base/net.hpp"
 #include "core/io/loop.hpp"
+#include "core/io/socket.hpp"
 #include "core/wire/packet.hpp"
 
 namespace roommate::client {
@@ -27,7 +28,7 @@ public:
     std::uint64_t failed = 0;
   };
 
-  DnsIntercept(core::Loop& loop, std::function<void(int)> protect,
+  DnsIntercept(core::Loop& loop, core::ProtectSocket protect,
                std::function<void(std::span<const std::uint8_t>)> to_tun);
   ~DnsIntercept();
   DnsIntercept(const DnsIntercept&) = delete;
@@ -47,7 +48,7 @@ private:
   void done(std::uint64_t key);
 
   core::Loop& loop_;
-  std::function<void(int)> protect_;
+  core::ProtectSocket protect_;
   std::function<void(std::span<const std::uint8_t>)> to_tun_;
   std::optional<std::vector<std::string>> names_;
   std::optional<core::Endpoint> upstream_;

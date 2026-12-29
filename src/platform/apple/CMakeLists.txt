@@ -4,7 +4,7 @@
 add_library(roommate_platform_apple STATIC tunnel.cpp)
 add_library(roommate::platform_apple ALIAS roommate_platform_apple)
 target_include_directories(roommate_platform_apple PUBLIC ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(roommate_platform_apple PUBLIC roommate::client PRIVATE roommate::options roommate_app_common)
+target_link_libraries(roommate_platform_apple PUBLIC roommate::client PRIVATE roommate::options roommate_app_tunnel)
 if(TARGET roommate::platform_macos)
   target_link_libraries(roommate_platform_apple PRIVATE roommate::platform_macos)
 endif()

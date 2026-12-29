@@ -1,0 +1,41 @@
+[Unit]
+Description=Roommate VPN on this computer
+After=network.target dbus.service
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/roommate-service
+RuntimeDirectory=roommate
+RuntimeDirectoryMode=0755
+# What to undo after a crash is in there.
+RuntimeDirectoryPreserve=yes
+StateDirectory=roommate
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=20
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+# Not "strict": /etc/resolv.conf is replaced by other programs too, so it cannot be opened up on its own.
+ProtectSystem=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
+DevicePolicy=closed
+DeviceAllow=/dev/net/tun rw
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

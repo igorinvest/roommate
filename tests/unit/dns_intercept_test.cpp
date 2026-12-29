@@ -1,10 +1,8 @@
 #include <gtest/gtest.h>
 
-#include <arpa/inet.h>
-#include <netinet/in.h>
-
 #include "client/dns/dns_intercept.hpp"
 #include "core/dns/dns.hpp"
+#include "core/io/socket.hpp"
 #include "core/io/udp.hpp"
 #include "core/wire/packet.hpp"
 

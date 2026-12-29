@@ -1,8 +1,12 @@
 #include "fs.hpp"
 
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #include <fstream>
 #include <iterator>
@@ -19,6 +23,33 @@ std::optional<std::string> read_file(const std::filesystem::path& path) {
     return std::nullopt;
   }
   return data;
+}
+
+#ifdef _WIN32
+
+bool write_private_file(const std::filesystem::path& path, const std::string& content) {
+  auto temporary = path;
+  temporary += L".new";
+  const HANDLE file =
+      ::CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file == INVALID_HANDLE_VALUE) {
+    return false;
+  }
+  DWORD written = 0;
+  const bool ok = ::WriteFile(file, content.data(), static_cast<DWORD>(content.size()), &written, nullptr) &&
+                  written == content.size() && ::FlushFileBuffers(file);
+  ::CloseHandle(file);
+  if (ok && ::MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    return true;
+  }
+  ::DeleteFileW(temporary.c_str());
+  return false;
+}
+
+#else
+
+bool write_private_file(const std::filesystem::path& path, const std::string& content) {
+  return write_file_atomic(path, content, 0600, ::geteuid(), ::getegid());
 }
 
 bool write_file_atomic(const std::filesystem::path& path, const std::string& content, mode_t mode, uid_t uid,
@@ -61,5 +92,7 @@ bool write_file_like(const std::filesystem::path& path, const std::string& conte
   }
   return write_file_atomic(path, content, new_mode, ::geteuid(), ::getegid());
 }
+
+#endif
 
 }

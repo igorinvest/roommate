@@ -1,6 +1,6 @@
 # Build packages
 
-This guide makes the server's Debian package on one machine, so that you can copy it to a server and install it there. To build and install on the same machine, follow [Server](server.md#1-build-and-install) instead.
+This guide makes the server's Debian package on one machine, so that you can copy it to a server and install it there. To build and install on the same machine, follow [Server](server.md#1-build-and-install) instead. The app for Linux has a package of its own: see [Roommate for Linux](../apps/Roommate%20Qt/README.md). For the Windows installer, see [Roommate for Windows](../apps/Roommate%20Qt/Windows.md).
 
 The server package:
 

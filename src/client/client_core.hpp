@@ -14,6 +14,7 @@
 #include "client/device.hpp"
 #include "client/dns/dns_relay.hpp"
 #include "client/streams/stream_routing.hpp"
+#include "core/base/lifetime.hpp"
 #include "core/io/loop.hpp"
 #include "core/tunnel/tunnel.hpp"
 #include "core/wire/proto.hpp"
@@ -91,6 +92,8 @@ private:
   void finish(core::Errc result);
   void end_all(bool graceful);
   void shut_down();
+  // For calls from outside, which may come on any thread and at any time.
+  void post(core::Loop::Task task);
 
   // Telling the program.
   void log(log::Level level, log::Event e, std::initializer_list<log::LogField> fields);
@@ -98,7 +101,7 @@ private:
   void status(ClientState state, core::Errc error = core::Errc::ok);
   void log_stats_later();
 
-  std::function<void(int)> protector() const;
+  core::ProtectSocket protector() const;
   WsTarget target() const;
   const std::string& sni() const noexcept { return settings_.sni.empty() ? settings_.server : settings_.sni; }
 
@@ -106,6 +109,7 @@ private:
   Platform platform_;
   ClientCallbacks callbacks_;
   std::unique_ptr<core::Loop> loop_;
+  core::Lifetime lifetime_;
 
   Phase phase_ = Phase::connecting;
   core::Errc result_ = core::Errc::ok;

@@ -65,7 +65,7 @@ An import link is only encoded, not encrypted. Treat it like a password.
 - **`usage.toml`:** traffic per user, for this month and in all. Set `server.usage` to empty to turn it off.
 - **DNS:** lookups that belong to the VPN go through the tunnel, so the client's network does not see them. The server then asks the DNS server in `tunnel.dns`, or `routing.resolver`, over ordinary unencrypted DNS. That DNS server, and the network your server is in, see the names, but only your server as the one who asks.
 - **Requests the server makes itself:** the RIPE registry, the `ranges_url` addresses in the catalog and, if a service follows a community list, the file with all those lists on GitHub once a day, and the REALITY website every few minutes.
-- **The client** keeps its configuration in a file that only its owner can read; it refuses one that others can read. The app keeps it in the system's VPN settings.
+- **The client** keeps its configuration in a file that only its owner can read; it refuses one that others can read. The app for macOS and iOS keeps it in the system's VPN settings. The app for Linux keeps it in `/var/lib/roommate/`, which only root can read. The app for Windows keeps it beside the program, in a folder that only administrators and the system can read.
 
 Roommate sends no usage or crash reports to anyone.
 

@@ -5,7 +5,7 @@
 
 namespace roommate::client {
 
-QuicPath::QuicPath(core::Loop& loop, std::function<void(int)> protect, Callbacks cb)
+QuicPath::QuicPath(core::Loop& loop, core::ProtectSocket protect, Callbacks cb)
     : loop_(loop), protect_(std::move(protect)), cb_(std::move(cb)) {}
 
 QuicPath::~QuicPath() { drop(); }

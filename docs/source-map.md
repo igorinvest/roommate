@@ -8,8 +8,11 @@ This page says which folder to open for what. How the parts work together is in 
 |---|---|
 | `apps/roommated` | The server, and the commands that manage it |
 | `apps/Roommate Swift` | The app for macOS, iPhone and iPad |
+| `apps/Roommate Qt` | The app for Linux and Windows: the window |
+| `apps/roommate-service` | The app for Linux and Windows: the background service, which runs the tunnel |
 | `apps/Roommate Browser` | The browser extension: a common part, and a folder for each browser |
 | `apps/roommate` | The client that the end-to-end tests run |
+| `apps/common` | Small parts that several programs use, such as the checks of profiles and links |
 
 The programs are small. Most of the work is done by the libraries below.
 
@@ -31,7 +34,7 @@ flowchart TD
 | `src/core` | What both sides need: messages, encryption, HTTP/2, QUIC |
 | `src/manager` | Managing servers from the app |
 | `src/admin` | The answers of `roommated … --json`, for the server and the manager |
-| `src/platform` | What differs between Linux, macOS and iOS: interfaces, routes, DNS |
+| `src/platform` | What differs between Linux, Windows, macOS and iOS: interfaces, routes, DNS |
 
 The client and the server do not use each other's code.
 
@@ -51,6 +54,6 @@ Each folder uses only the ones above it.
 | Folder | What is in it |
 |---|---|
 | `config` | The files a new server starts with |
-| `packaging` | Linux packages, systemd services, firewall rules |
+| `packaging` | Linux packages, the Windows installer, systemd services, firewall rules |
 | `tests` | See [Tests](testing.md) |
 | `third_party` | Libraries by others, as Git submodules; two have a small patch |

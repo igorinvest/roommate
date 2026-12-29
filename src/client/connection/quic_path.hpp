@@ -10,6 +10,7 @@
 #include "core/base/errc.hpp"
 #include "core/base/net.hpp"
 #include "core/io/loop.hpp"
+#include "core/io/socket.hpp"
 #include "core/io/udp.hpp"
 #include "core/quic/quic.hpp"
 #include "core/tunnel/tunnel.hpp"
@@ -38,7 +39,7 @@ public:
     std::function<void()> gone;
   };
 
-  QuicPath(core::Loop& loop, std::function<void(int)> protect, Callbacks cb);
+  QuicPath(core::Loop& loop, core::ProtectSocket protect, Callbacks cb);
   ~QuicPath();
   QuicPath(const QuicPath&) = delete;
   QuicPath& operator=(const QuicPath&) = delete;
@@ -53,7 +54,7 @@ public:
 
 private:
   core::Loop& loop_;
-  std::function<void(int)> protect_;
+  core::ProtectSocket protect_;
   Callbacks cb_;
   std::shared_ptr<core::quic::TlsContext> tls_;
   std::string pin_;  // what tls_ was made for

@@ -1,0 +1,5 @@
+Roommate for Windows uses Qt 6, from The Qt Company Ltd and other contributors, under the GNU Lesser General Public
+License version 3 (LGPL-3.txt, which adds to GPL-3.txt). Qt is unchanged and lies beside Roommate as separate
+libraries, the files Qt6*.dll and those in the folders "plugins" and "qml", so it can be replaced with another build.
+
+Qt's source code: https://download.qt.io/official_releases/qt/

@@ -13,7 +13,7 @@ namespace roommate::core {
 class UdpSocket {
 public:
   using RecvFn = std::function<void(std::span<const std::uint8_t>, const core::Address&)>;
-  using PrepareFn = std::function<void(int fd)>;
+  using PrepareFn = ProtectSocket;
 
   static Result<std::unique_ptr<UdpSocket>> bind(Loop& loop, const core::Address& local, RecvFn on_recv);
   static Result<std::unique_ptr<UdpSocket>> connect(Loop& loop, const core::Address& remote, RecvFn on_recv,
